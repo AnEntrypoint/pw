@@ -22,6 +22,13 @@ const PLAYWRITER_BIN = path.join(PLAYWRITER_DIR, 'bin.js');
 const HOST = '127.0.0.1';
 const IDLE_MS = Number(process.env.PLAYWRITER_IDLE_MS) || 300000;
 const GRACE_MS = 5000;
+const SETTLE_MS = 2000;
+const START_ATTEMPTS = 3;
+const LAUNCHER_BUILD = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex').slice(0, 12);
+const LAUNCHER_LOADED = fs.statSync(__filename).mtimeMs;
+const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 60000;
+const BLANK_GRACE_MS = 20000;
+const blankSince = new Map();
 const CHROME_TRIMS = [
   '--disable-extensions',
   '--disable-background-networking',
@@ -86,6 +93,12 @@ const STATE = path.join(PROJECT, '.playwriter');
 const PROFILE = path.join(STATE, 'browser-profile');
 const GATE_LOG = path.join(STATE, 'gate.log');
 const BROWSER_LOG = path.join(STATE, 'browser.log');
+const LOG_LIMIT_BYTES = (Number(process.env.PLAYWRITER_LOG_LIMIT_MB) || 5) * 1048576;
+function rotateLog(file) {
+  try {
+    if (fs.statSync(file).size > LOG_LIMIT_BYTES) fs.renameSync(file, `${file}.1`);
+  } catch {}
+}
 const LINUX_BROWSERS = ['/opt/google/chrome/chrome', '/usr/lib/chromium/chromium.real'];
 const BROWSER_PID = path.join(STATE, 'browser.pid');
 const BROWSER_FINGERPRINT = path.join(STATE, 'browser.fingerprint');
@@ -121,9 +134,42 @@ const gateFailureSince = (from) => {
   const line = text.split('\n').find((item) => item.includes(marker));
   return line ? line.slice(line.indexOf(marker) + marker.length) : null;
 };
-const browserFingerprint = () => [process.env.PLAYWRITER_BROWSER_PATH || LINUX_BROWSERS.find((candidate) => fs.existsSync(candidate)) || '', process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
+const browserBinary = () => {
+  const named = process.env.PLAYWRITER_BROWSER_PATH || LINUX_BROWSERS.find((candidate) => fs.existsSync(candidate));
+  if (named) return named;
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const name of ['chromium', 'chromium-browser', 'google-chrome']) {
+      const file = path.join(dir, name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return '';
+};
+const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
 const isCallerPage = (target) => target.type === 'page' && !target.url.startsWith('about:') && !target.url.startsWith('chrome://') && !target.url.startsWith('devtools://');
 const playwriterSpawn = (args, options = {}) => spawn(process.execPath, [PLAYWRITER_BIN, ...args], { cwd: PROJECT, ...options });
+
+function httpPut(port, urlPath, timeout = 3000) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: HOST, port, path: urlPath, method: 'PUT', timeout }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.end();
+  });
+}
 
 function httpGet(port, urlPath, timeout = 3000) {
   return new Promise((resolve) => {
@@ -294,12 +340,6 @@ function pidAlive(pid) {
   return state !== 'Z' && state !== 'X';
 }
 
-function isOwnGate(pid, port) {
-  if (!Number.isInteger(pid) || pid <= 1) return false;
-  const command = commandOf(pid);
-  return command.includes(__filename) && command.split(/\s+/).includes('--gate') && listenerPid(port) === pid;
-}
-
 function readRaw(file) {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -351,6 +391,28 @@ async function resolveBrowser() {
   }
 }
 
+const PROFILE_CACHES = ['Cache', 'Code Cache', 'GPUCache'];
+const CACHE_LIMIT_BYTES = (Number(process.env.PLAYWRITER_CACHE_LIMIT_MB) || 200) * 1048576;
+
+function treeBytes(target) {
+  let total = 0;
+  try {
+    for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+      const child = path.join(target, entry.name);
+      total += entry.isDirectory() ? treeBytes(child) : fs.statSync(child).size;
+    }
+  } catch {}
+  return total;
+}
+
+function trimProfileCaches(log) {
+  const dirs = PROFILE_CACHES.map((name) => path.join(PROFILE, 'Default', name));
+  const bytes = dirs.reduce((sum, dir) => sum + treeBytes(dir), 0);
+  if (bytes <= CACHE_LIMIT_BYTES) return;
+  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+  log(`profile caches were ${Math.round(bytes / 1048576)} MB, over ${Math.round(CACHE_LIMIT_BYTES / 1048576)} MB; removed ${PROFILE_CACHES.join(', ')}`);
+}
+
 function seedLabs(profile, labs) {
   fs.mkdirSync(profile, { recursive: true });
   const file = path.join(profile, 'Local State');
@@ -372,6 +434,7 @@ function seedLabs(profile, labs) {
 }
 
 function runGate({ gate, debug }) {
+  rotateLog(BROWSER_LOG);
   const leaseHolders = new Map();
   let leaseSeq = 0;
   let lastActivity = Date.now();
@@ -381,6 +444,7 @@ function runGate({ gate, debug }) {
   let browser = null;
   let starting = null;
   let stopping = null;
+  let lastStartFailure = null;
   const sockets = new Set();
   let everLeased = false;
   let graceTimer = null;
@@ -402,7 +466,7 @@ function runGate({ gate, debug }) {
   const fail = (res, error) => {
     if (res.headersSent) return res.destroy();
     res.writeHead(503, { 'content-type': 'text/plain' });
-    res.end(error.message);
+    res.end(startReason(error.message));
   };
   const clean = (headers) => Object.fromEntries(Object.entries(headers).filter(([key]) => !HOP_BY_HOP.includes(key)));
 
@@ -423,6 +487,7 @@ function runGate({ gate, debug }) {
         source: browser?.source ?? null,
         adopted: browser?.adopted ?? false,
         warning: browser?.warning ?? null,
+        lastStartFailure,
       },
       leases: leaseHolders.size,
       leaseHolders: [...leaseHolders.values()],
@@ -436,9 +501,12 @@ function runGate({ gate, debug }) {
     const owner = liveProfileOwner();
     if (owner) {
       log(`start deferred: profile lock held by live pid ${owner}`);
-      if (await waitFor(probe, 30000)) return adopt(false);
-      throw new Error(`profile ${PROFILE} is held by live pid ${owner}, which does not answer on port ${debug}; not starting another browser`);
+      if (!(await waitFor(async () => (await probe()) || liveProfileOwner() === null, 30000))) {
+        throw new Error(`profile ${PROFILE} is held by live pid ${liveProfileOwner() ?? owner}, which does not answer on port ${debug}; not starting another browser`);
+      }
+      if (await probe()) return adopt();
     }
+    trimProfileCaches(log);
     if (process.env.PLAYWRITER_WEBGPU === '1') seedLabs(PROFILE, WEBGPU_LABS);
     const bin = await resolveBrowser();
     const args = [
@@ -452,6 +520,7 @@ function runGate({ gate, debug }) {
     if (process.env.PLAYWRITER_WEBGPU !== '1' && !enablesGpu(extra)) args.push('--disable-gpu');
     if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) args.push('--headless=new');
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
+    if (process.env.PLAYWRITER_RESTORE_SESSION !== '0') args.push('--restore-last-session');
     args.push(...extra, 'about:blank');
     if (extra.length > 0) log(`browser flags applied from ${CHROMIUM_ARGS_VARIABLE}: ${extra.join(' ')}`);
     fs.appendFileSync(BROWSER_LOG, '');
@@ -486,28 +555,13 @@ function runGate({ gate, debug }) {
     throw new Error(`browser did not open debug port ${debug}; see ${BROWSER_LOG}: ${logTail(BROWSER_LOG)}`);
   };
 
-  const stopAdopted = async (pid) => {
-    await closeBrowser();
-    if (!(await waitFor(gone, 10000))) {
-      signalPid(pid, 'SIGTERM', { log });
-      await waitFor(gone, 5000);
-    }
-    browser = null;
-    fs.rmSync(BROWSER_PID, { force: true });
-    fs.rmSync(BROWSER_FINGERPRINT, { force: true });
-  };
-
-  const adopt = async (allowRestart) => {
+  const adopt = async () => {
     const pid = listenerPid(debug);
     const recorded = readRecordedPid();
     const owner = liveProfileOwner();
     const built = readRaw(BROWSER_FINGERPRINT)?.trim() ?? null;
     const wanted = browserFingerprint();
-    if (allowRestart && pid !== null && pid === owner && built !== wanted) {
-      log(`browser pid ${pid} was started as ${built ?? 'an unrecorded browser'}, not ${wanted}; stopping it to start the configured browser`);
-      await stopAdopted(pid);
-      return startChrome();
-    }
+    if (built !== wanted) log(`browser pid ${pid ?? 'unknown'} was started as ${built ?? 'an unrecorded browser'}; this gate computes ${wanted}; the running browser is kept`);
     const owned = pid !== null && (pid === recorded || pid === owner);
     if (owned && pid !== recorded) fs.writeFileSync(BROWSER_PID, `${pid}\n`);
     const adopted = !owned;
@@ -523,12 +577,15 @@ function runGate({ gate, debug }) {
     if (stopping) await stopping;
     if (chromeUp && await browserAnswers()) return;
     starting ??= (async () => {
-      if (await probe()) await adopt(true);
+      if (await probe()) await adopt();
       else await startChrome();
+      await keepAnchor();
       chromeUp = true;
       missedProbes = 0;
+      lastStartFailure = null;
     })().catch((error) => {
       log(`browser start failed: ${error.message}`);
+      lastStartFailure = startReason(error.message);
       throw error;
     }).finally(() => {
       starting = null;
@@ -588,8 +645,10 @@ function runGate({ gate, debug }) {
   };
 
   const isHeld = async () => {
-    if (!chromeUp || !(await probe())) return false;
-    const open = ((await httpJson(debug, '/json/list', 3000)) ?? []).some(isCallerPage);
+    if (!chromeUp) return false;
+    const listed = (await probe()) ? await httpJson(debug, '/json/list', 3000) : null;
+    if (listed === null) return !browserDead();
+    const open = listed.some(isCallerPage);
     if (open) holdUntil = 0;
     return open || Date.now() < holdUntil;
   };
@@ -604,18 +663,20 @@ function runGate({ gate, debug }) {
   };
 
   let exiting = false;
-  const exitGate = async (reason, { force = false } = {}) => {
+  const exitGate = async (reason, { force = false, keepBrowser = false } = {}) => {
     if (exiting || (!force && leaseHolders.size > 0)) return;
     exiting = true;
     await starting?.catch(() => {});
     try {
-      await releaseBrowser(reason);
+      if (!keepBrowser) await releaseBrowser(reason);
     } catch (error) {
       log(`stopping the browser failed: ${error.message}`);
     }
     log(`gate exiting: ${reason}`);
     process.exit(0);
   };
+
+  const handOver = (reason) => exitGate(reason, { force: true, keepBrowser: true });
 
   const exitUnleased = async () => {
     graceTimer = null;
@@ -697,7 +758,8 @@ function runGate({ gate, debug }) {
   };
 
   const currentBrowserPath = async () => {
-    const info = await fetch(`http://${HOST}:${debug}/json/version`).then((res) => res.json());
+    const info = await httpJson(debug, '/json/version', 3000);
+    if (!info?.webSocketDebuggerUrl) throw new Error(`the browser on debug port ${debug} gave no websocket address`);
     return new URL(info.webSocketDebuggerUrl).pathname;
   };
 
@@ -712,12 +774,18 @@ function runGate({ gate, debug }) {
   const server = http.createServer((req, res) => {
     const [route, query = ''] = req.url.split('?');
     const params = new URLSearchParams(query);
-    if (route === '/__pwp/ping') return res.end(JSON.stringify({ project: PROJECT, pid: process.pid }));
+    if (route === '/__pwp/ping') return res.end(JSON.stringify({ project: PROJECT, pid: process.pid, build: LAUNCHER_BUILD }));
+    if (route === '/__pwp/handoff') {
+      if (!(Number(params.get('loaded')) > LAUNCHER_LOADED)) return res.writeHead(409).end('the caller is not a newer launcher\n');
+      if ([...leaseHolders.values()].some((lease) => lease.busy > 0 || Date.now() - lease.lastCall < HANDOVER_IDLE_MS)) return res.writeHead(409).end(`${leaseHolders.size} lease(s) held\n`);
+      res.end('ok\n');
+      return setTimeout(() => handOver('handed over to a newer launcher'), 50);
+    }
     if (route === '/__pwp/status') return respondJson(res, statusPayload({ pages: params.get('pages') !== '0' }));
     if (route === '/__pwp/close' && req.method === 'POST') return respondJson(res, closeFromCaller(params));
     if (route === '/__pwp/lease') {
       const id = ++leaseSeq;
-      leaseHolders.set(id, { pid: Number(req.headers['x-pwp-pid']) || null, since: Date.now(), busy: 0 });
+      leaseHolders.set(id, { pid: Number(req.headers['x-pwp-pid']) || null, since: Date.now(), busy: 0, lastCall: Date.now() });
       everLeased = true;
       lastLeaseEvent = Date.now();
       clearTimeout(graceTimer);
@@ -737,6 +805,7 @@ function runGate({ gate, debug }) {
       const lease = leaseHolders.get(Number(params.get('id')));
       if (lease) {
         lease.busy = Math.max(0, lease.busy + Number(params.get('delta')));
+        lease.lastCall = Date.now();
         lastLeaseEvent = Date.now();
         touch();
       }
@@ -754,14 +823,32 @@ function runGate({ gate, debug }) {
         req.url = req.url.replace(/^\/devtools\/browser\/[^/?]*/, browserPath);
         proxyUpgrade(req, socket, head);
       })
-      .catch((error) => socket.end(`HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n${error.message}`));
+      .catch((error) => socket.end(`HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n${startReason(error.message)}`));
   });
 
-  const closeBlankTabs = async () => {
+  let anchorId = null;
+  const keepAnchor = async () => {
     const pages = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
+    if (pages.some((page) => page.id === anchorId)) return pages;
+    const blank = pages.find((page) => page.url === 'about:blank');
+    anchorId = blank ? blank.id : ((await httpPut(debug, '/json/new?about:blank', 3000))?.id ?? null);
+    return pages;
+  };
+
+  const closeBlankTabs = async () => {
+    const pages = await keepAnchor();
     const blank = pages.filter((page) => page.url === 'about:blank');
+    const now = Date.now();
+    for (const id of [...blankSince.keys()]) {
+      if (!blank.some((page) => page.id === id)) blankSince.delete(id);
+    }
+    for (const page of blank) {
+      if (!blankSince.has(page.id)) blankSince.set(page.id, now);
+    }
     if (pages.length > blank.length && blank.length > 0) {
-      for (const page of blank) await httpGet(debug, `/json/close/${page.id}`, 3000);
+      for (const page of blank) {
+        if (page.id !== anchorId && now - blankSince.get(page.id) >= BLANK_GRACE_MS) await httpGet(debug, `/json/close/${page.id}`, 3000);
+      }
     }
   };
 
@@ -832,7 +919,7 @@ function runGate({ gate, debug }) {
   };
 
   server.on('error', (error) => {
-    exitGate(`gate listen failed on ${gate}: ${error.message}`, { force: true });
+    exitGate(`gate listen failed on ${gate}: ${error.message}`, { force: true, keepBrowser: true });
   });
   server.listen(gate, HOST, () => {
     log(`gate on ${gate}, browser debug port ${debug}, idle ${IDLE_MS}ms`);
@@ -844,14 +931,23 @@ function runGate({ gate, debug }) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => exitGate(`signal ${signal}`, { force: true }));
   }
+  if (process.platform !== 'win32') process.on('SIGUSR2', () => handOver('signal SIGUSR2'));
+}
+
+async function handedOver(port, ping) {
+  if (!ping.build || ping.build === LAUNCHER_BUILD) return false;
+  const reply = await httpGet(port, `/__pwp/handoff?loaded=${LAUNCHER_LOADED}`, 3000);
+  if (reply.status !== 200) return false;
+  return waitFor(async () => !(await httpOk(port, '/__pwp/ping', 500)), 15000);
 }
 
 async function ensureGate(port) {
   const ping = await httpJson(port, '/__pwp/ping', 3000);
   if (ping) {
-    if (ping.project === PROJECT) return;
-    throw new Error(`port ${port} is the gate for ${ping.project}, not ${PROJECT}. Delete ${path.join(STATE, 'port')} to pick a new port.`);
+    if (ping.project !== PROJECT) throw new Error(`port ${port} is the gate for ${ping.project}, not ${PROJECT}. Delete ${path.join(STATE, 'port')} to pick a new port.`);
+    if (!(await handedOver(port, ping))) return;
   }
+  rotateLog(GATE_LOG);
   const out = fs.openSync(GATE_LOG, 'a');
   const gate = spawn(process.execPath, [__filename, '--gate'], {
     cwd: PROJECT,
@@ -899,10 +995,37 @@ async function acquireLease(port) {
   }
 }
 
+const START_REASON_CHARS = 600;
+const START_REASON_HEAD_CHARS = 200;
+function startReason(message) {
+  const text = String(message)
+    .replace(/\s+/g, ' ')
+    .split(PROJECT + '/').join('<project>/')
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"|]+/gi, '<url>')
+    .replace(/(?<![\w>])\/[^\s'"|]+/g, '<path>')
+    .replace(/\b([A-Za-z_-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH|COOKIE|CREDENTIAL)[A-Za-z_-]*)\s*[=:]\s*\S+/gi, '$1=<redacted>')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer <redacted>')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '<token>');
+  if (text.length <= START_REASON_CHARS) return text;
+  return text.slice(0, START_REASON_HEAD_CHARS) + ' ... ' + text.slice(-(START_REASON_CHARS - START_REASON_HEAD_CHARS));
+}
+
+async function startedBrowser(gatePort) {
+  let answer = { status: 0 };
+  for (let attempt = 0; attempt < START_ATTEMPTS; attempt++) {
+    answer = await httpGet(gatePort, '/json/version', START_DEADLINE_MS);
+    if (answer.status !== 200) return answer;
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    if ((await httpGet(gatePort, '/json/version', START_DEADLINE_MS)).status === 200) return answer;
+  }
+  return { status: 0, error: `the browser stopped answering again within ${SETTLE_MS} ms of each start` };
+}
+
 function gateHeader(status) {
   const { browser: b, gate, debugPort, leases } = status;
   const adopted = b.adopted ? `, ADOPTED: ${b.warning}` : '';
-  return `playwriter-project ${status.project}: gate pid ${gate.pid} port ${gate.port}, debug port ${debugPort}, browser ${b.running ? 'running' : 'stopped'} pid ${b.pid ?? '-'} (${b.source ?? 'none'})${adopted}, leases ${leases}`;
+  const failed = b.lastStartFailure && !b.running ? `, last browser start failed: ${b.lastStartFailure}` : '';
+  return `playwriter-project ${status.project}: gate pid ${gate.pid} port ${gate.port}, debug port ${debugPort}, browser ${b.running ? 'running' : 'stopped'} pid ${b.pid ?? '-'} (${b.source ?? 'none'})${adopted}, leases ${leases}${failed}`;
 }
 
 function feedbackLines(status, machine) {
@@ -910,9 +1033,27 @@ function feedbackLines(status, machine) {
   return [header, ...browserLines(machine, PROJECT)];
 }
 
+const SCAN_TIME_PATTERN = / \(scan \d+ ms\)/;
+const WAIT_HINT_MS = 5000;
+let waitHinted = false;
+function waitHint(msg) {
+  const code = msg.method === 'tools/call' ? msg.params?.arguments?.code : null;
+  if (waitHinted || typeof code !== 'string') return '';
+  let slept = 0;
+  for (const match of code.matchAll(/waitForTimeout\(\s*(\d+)\s*\)/g)) slept += Number(match[1]);
+  if (slept < WAIT_HINT_MS) return '';
+  waitHinted = true;
+  return `this call slept ${slept} ms in waitForTimeout. page.waitForFunction(() => document.body.innerText.includes('text'), null, { timeout: 30000 }) or locator.waitFor() returns as soon as the page is ready, so the call ends early when it is.`;
+}
+
+let lastBrowserLines = null;
 async function feedbackText(gatePort) {
   const [status, machine] = await Promise.all([httpJson(gatePort, '/__pwp/status?pages=0', 1000), listBrowsers()]);
-  return feedbackLines(status, machine).join('\n');
+  const lines = feedbackLines(status, machine);
+  const browsers = lines.slice(1).join('\n').replace(SCAN_TIME_PATTERN, '');
+  if (browsers === lastBrowserLines) return lines[0];
+  lastBrowserLines = browsers;
+  return lines.join('\n');
 }
 
 async function status(json) {
@@ -1044,8 +1185,9 @@ function proxyMcp(ports, direct) {
     out = out.then(task).catch((error) => console.error(`playwriter-project: feedback failed: ${error.message}`));
   };
   const write = (msg) => queue(() => process.stdout.write(`${JSON.stringify(msg)}\n`));
-  const answer = (msg) => queue(async () => {
+  const answer = (msg, ticket) => queue(async () => {
     msg.result.content.push({ type: 'text', text: await feedbackText(ports.gate) });
+    if (ticket.hint) msg.result.content.push({ type: 'text', text: ticket.hint });
     process.stdout.write(`${JSON.stringify(msg)}\n`);
   });
   const answerBrowsers = (msg) => queue(async () => {
@@ -1132,7 +1274,7 @@ function proxyMcp(ports, direct) {
     const entry = msg?.id === undefined ? undefined : takePending(msg.id);
     if (entry?.method === 'tools/call') {
       callDone(entry.ticket);
-      if (Array.isArray(msg.result?.content)) return answer(msg);
+      if (Array.isArray(msg.result?.content)) return answer(msg, entry.ticket);
     }
     queue(() => process.stdout.write(`${line}\n`));
   });
@@ -1189,7 +1331,7 @@ function proxyMcp(ports, direct) {
     if (msg.method === 'notifications/initialized') return;
     if (msg.method === 'tools/list' && msg.id !== undefined) return write({ jsonrpc: '2.0', id: msg.id, result: { tools: [...MCP_TOOLS.tools, BROWSERS_TOOL] } });
     if (msg.method === 'tools/call' && msg.params?.name === 'browsers' && msg.id !== undefined) return answerBrowsers(msg);
-    const ticket = { counted: false, socket: null };
+    const ticket = { counted: false, socket: null, hint: waitHint(msg) };
     if (msg.id !== undefined) pending.set(JSON.stringify(msg.id), { method: msg.method, ticket });
     forward(line, msg, ticket);
   });
@@ -1208,20 +1350,11 @@ function proxyMcp(ports, direct) {
   }
 }
 
-async function replaceStaleGate(ports) {
+async function fingerprintNote() {
   const built = readRaw(BROWSER_FINGERPRINT)?.trim() ?? null;
   const wanted = browserFingerprint();
   if (built === null || built === wanted) return null;
-  const status = await httpJson(ports.gate, '/__pwp/status?pages=0', 1000);
-  if (!status) return null;
-  if (status.leases > 0) return `the browser was started as ${built}, not ${wanted}; it is not restarted while ${status.leases} other lease(s) hold this project's gate`;
-  const pid = status.gate?.pid;
-  if (!isOwnGate(pid, ports.gate)) throw new Error(`the process answering on port ${ports.gate} is not this project's gate (pid ${pid}); it was not signalled and no lease was taken on it`);
-  signalPid(pid, 'SIGTERM');
-  if (!(await waitFor(async () => !(await httpOk(ports.gate, '/__pwp/ping', 500)), 15000))) {
-    throw new Error(`gate ${pid} still answers on port ${ports.gate} 15 s after SIGTERM; no lease was taken on it`);
-  }
-  return null;
+  return `the browser was started as ${built}, this caller computes ${wanted}; the running gate and browser are kept`;
 }
 
 async function main(argv) {
@@ -1238,14 +1371,14 @@ async function main(argv) {
   if (argv.length === 0) return proxyMcp(ports, direct);
 
   if (argv[0] === 'start') {
-    const note = await replaceStaleGate(ports);
+    const note = await fingerprintNote();
     if (note) console.error(`playwriter-project: ${note}`);
   }
   const lease = await acquireLease(ports.gate);
 
   if (argv[0] === 'start') {
     const from = fs.existsSync(GATE_LOG) ? fs.statSync(GATE_LOG).size : 0;
-    const answer = await httpGet(ports.gate, '/json/version', START_DEADLINE_MS);
+    const answer = await startedBrowser(ports.gate);
     const timedOut = answer.error?.startsWith('timeout') === true;
     const outcome = answer.status === 200
       ? { ready: true }
