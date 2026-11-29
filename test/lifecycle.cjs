@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { finishTest, confirmedGone, GONE_AFTER_PROBES, processTable, releaseDirectory, stopPids } = require('./support.cjs');
+const { finishTest, confirmedGone, GONE_AFTER_PROBES, ownedRows, releaseDirectory } = require('./support.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const WRAPPER = path.join(ROOT, 'bin', 'playwriter-project');
@@ -15,8 +15,7 @@ const ENV = { ...process.env, PLAYWRITER_PROJECT_DIR: PROJ, PLAYWRITER_IDLE_MS: 
 const FORCE = process.env.PWP_LIFECYCLE_FORCE;
 const GATE_LOG = path.join(STATE, 'gate.log');
 const RELAY = /start-relay-server|playwriter-ws-server/;
-const relayPids = () => processTable().filter((row) => RELAY.test(row.cmd)).map((row) => row.pid);
-const relaysAtStart = new Set(relayPids());
+const relayRoots = () => ownedRows().filter((row) => RELAY.test(row.cmd)).map((row) => ({ pid: row.pid, cmd: RELAY, now: true }));
 const mcpPids = [];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -244,10 +243,10 @@ const failureReport = (error, gateText, probeText) => [
 })()
   .then(async () => {
     if (FORCE === 'cleanup') throw new Error('forced failure in cleanup (PWP_LIFECYCLE_FORCE=cleanup)');
-    await finishTest('lifecycle');
-    const relays = relayPids().filter((pid) => !relaysAtStart.has(pid));
-    if (relays.length > 0) await stopPids(relays);
-    await releaseDirectory(PROJ, holdersStarted());
+    const relays = relayRoots();
+    await finishTest('lifecycle', { keep: relays.map((root) => root.pid) });
+    const released = await releaseDirectory(PROJ, [...holdersStarted(), ...relays]);
+    console.log(`teardown: stopped ${JSON.stringify(released.stopped)}`);
     process.exit(0);
   })
   .catch(async (error) => {

@@ -31,13 +31,13 @@ function holdersOf(roots) {
   const tree = new Map();
   for (const root of roots) {
     const row = rows.find((candidate) => candidate.pid === root.pid && candidate.pid !== process.pid && root.cmd.test(candidate.cmd));
-    if (row) tree.set(row.pid, row.cmd);
+    if (row) tree.set(row.pid, { cmd: row.cmd, now: root.now === true });
   }
   for (let grew = true; grew;) {
     grew = false;
     for (const row of rows) {
       if (tree.has(row.ppid) && !tree.has(row.pid) && row.pid !== process.pid) {
-        tree.set(row.pid, row.cmd);
+        tree.set(row.pid, { cmd: row.cmd, now: false });
         grew = true;
       }
     }
@@ -45,23 +45,26 @@ function holdersOf(roots) {
   return tree;
 }
 
-function liveIn(tree) {
+function liveIn(tree, selected = () => true) {
   const now = new Map(processRows().map((row) => [row.pid, row.cmd]));
-  return [...tree].filter(([pid, cmd]) => now.get(pid) === cmd).map(([pid]) => pid);
+  return [...tree].filter(([pid, holder]) => selected(holder) && now.get(pid) === holder.cmd).map(([pid]) => pid);
 }
 
-const describeHolders = (tree, pids) => pids.map((pid) => `${pid} ${tree.get(pid)}`).join('; ') || 'none';
+const describeHolders = (tree, pids) => pids.map((pid) => `${pid} ${tree.get(pid).cmd}`).join('; ') || 'none';
 
 async function releaseDirectory(dir, roots, { graceMs = 30000 } = {}) {
   const tree = holdersOf(roots);
+  const closed = liveIn(tree, (holder) => holder.now);
+  if (closed.length > 0) await stopPids(closed);
   const end = Date.now() + graceMs;
   let running = liveIn(tree);
   while (running.length > 0 && Date.now() < end) {
     await sleep(500);
     running = liveIn(tree);
   }
-  const stopped = running;
+  const stopped = [...closed];
   if (running.length > 0) {
+    stopped.push(...running);
     await stopPids(running);
     running = liveIn(tree);
   }
@@ -131,12 +134,13 @@ function ownedRows() {
   return processTable().filter((row) => row.pid !== process.pid && row.state !== 'Z' && row.env.includes(TOKEN_MARK));
 }
 
-async function finishTest(name, { graceMs = 15000 } = {}) {
+async function finishTest(name, { graceMs = 15000, keep = [] } = {}) {
   const end = Date.now() + graceMs;
-  let rows = ownedRows();
+  const mine = () => ownedRows().filter((row) => !keep.includes(row.pid));
+  let rows = mine();
   while (rows.length > 0 && Date.now() < end) {
     await sleep(200);
-    rows = ownedRows();
+    rows = mine();
   }
   const leftovers = rows.map((row) => `${row.pid} ${label(row)}`);
   await stopPids(rows.map((row) => row.pid));

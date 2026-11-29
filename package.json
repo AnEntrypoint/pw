@@ -40,7 +40,8 @@
     "commandof-win32": "node test/commandof-win32.cjs",
     "teardown-hold": "node test/teardown-hold.cjs",
     "chromium-args": "node test/chromium-args.cjs",
-    "chromium-args-red": "node test/chromium-args-red.cjs"
+    "chromium-args-red": "node test/chromium-args-red.cjs",
+    "relay-stop": "node test/relay-stop.cjs"
   },
   "engines": {
     "node": ">=22"
