@@ -63,6 +63,7 @@ const close = async (gate, query) => JSON.parse((await request('POST', gate, `/_
     '--no-default-browser-check',
     '--headless=new',
     '--disable-gpu',
+    ...(process.env.PLAYWRITER_NO_SANDBOX ? ['--no-sandbox'] : []),
     'about:blank',
   ], { stdio: 'ignore' });
   const session = mcpSession(PROJ);
