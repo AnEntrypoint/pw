@@ -6,7 +6,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn, execFileSync } = require('node:child_process');
 const http = require('node:http');
-const { ROOT, sleep } = require('./support.cjs');
+const { ROOT, sleep, TEST_TMP, releaseBrowsers } = require('./support.cjs');
 const { commandOf } = require('../lib/procs');
 
 const MODE = process.argv[2];
@@ -89,6 +89,7 @@ async function direct() {
   } finally {
     if (pid !== null && pidAlive(pid)) process.kill(pid, 'SIGKILL');
     if (chrome.exitCode === null) chrome.kill('SIGKILL');
+    await releaseBrowsers(profile);
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
   }
 }
@@ -96,18 +97,25 @@ async function direct() {
 async function headless() {
   const { PlaywrightExecutor } = await import(dist('executor.js'));
   const executor = new PlaywrightExecutor({ cdpConfig: { headless: true }, logger: quiet });
-  const first = await executor.ensureConnection();
-  const before = first.browser;
-  assert.equal(before.isConnected(), true, 'the executor launches a live headless browser');
-  await before.close();
-  const second = await executor.ensureConnection();
-  assert.notEqual(second.browser, before, 'ensureConnection does not hand back the closed headless browser');
-  assert.equal(second.browser.isConnected(), true, 'the replacement headless browser is connected');
-  const page = await second.context.newPage();
-  await page.close();
-  await second.browser.close();
-  console.log('executor headless: ok: after the browser closed, ensureConnection returned a connected replacement that opens a page');
-  console.log('executor headless: all checks passed');
+  const opened = [];
+  try {
+    const first = await executor.ensureConnection();
+    const before = first.browser;
+    opened.push(before);
+    assert.equal(before.isConnected(), true, 'the executor launches a live headless browser');
+    await before.close();
+    const second = await executor.ensureConnection();
+    opened.push(second.browser);
+    assert.notEqual(second.browser, before, 'ensureConnection does not hand back the closed headless browser');
+    assert.equal(second.browser.isConnected(), true, 'the replacement headless browser is connected');
+    const page = await second.context.newPage();
+    await page.close();
+    console.log('executor headless: ok: after the browser closed, ensureConnection returned a connected replacement that opens a page');
+    console.log('executor headless: all checks passed');
+  } finally {
+    for (const browser of opened) await browser.close().catch(() => {});
+    await releaseBrowsers(TEST_TMP);
+  }
 }
 
 (async () => {

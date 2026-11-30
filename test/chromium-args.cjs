@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { WRAPPER, sleep, stopPids, finishTest } = require('./support.cjs');
+const { WRAPPER, sleep, stopPids, finishTest, recordedUnder, releaseBrowsers } = require('./support.cjs');
 const { commandOf, isAlive } = require('../lib/procs');
 
 const LAUNCHER = process.env.PWP_LAUNCHER || WRAPPER;
@@ -76,8 +76,10 @@ const gone = async (pids) => {
     console.error('chromium-args: FAILED: ' + error.message);
     process.exitCode = 1;
   } finally {
-    await stopPids(started);
-    await gone(started);
+    const recorded = [...new Set([...started, ...recordedUnder(CONTAINER)])];
+    await stopPids(recorded);
+    await gone(recorded);
+    await releaseBrowsers(CONTAINER);
     for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
     await finishTest('chromium-args').catch((error) => {
       console.error('chromium-args: FAILED: ' + error.message);

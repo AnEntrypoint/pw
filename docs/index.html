@@ -224,7 +224,7 @@ browsers: 2 open on this machine (scan 41 ms)
 <table>
 <tr><th>Variable</th><th>Use</th></tr>
 <tr><td><code>PLAYWRITER_PROJECT_DIR</code></td><td>Project root. Without it, the project is found as described in chapter 5.</td></tr>
-<tr><td><code>PLAYWRITER_BROWSER_PATH</code></td><td>Browser binary to start.</td></tr>
+<tr><td><code>PLAYWRITER_BROWSER_PATH</code></td><td>Browser binary to start. A path that does not exist is ignored with a note on stderr, and an installed Chromium is started instead.</td></tr>
 <tr><td><code>PLAYWRITER_NO_SANDBOX=1</code></td><td>Passes <code>--no-sandbox</code> to Chrome.</td></tr>
 <tr><td><code>PLAYWRITER_IDLE_MS</code></td><td>Idle time in milliseconds. The default is 300000.</td></tr>
 <tr><td><code>PLAYWRITER_TELEMETRY=0</code></td><td>Turns off the relay's telemetry. <code>DO_NOT_TRACK=1</code> also works. The relay reads it when it starts.</td></tr>

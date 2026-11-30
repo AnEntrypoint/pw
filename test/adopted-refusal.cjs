@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
-const { ROOT, finishTest, mcpSession, sleep, stopPids } = require('./support.cjs');
+const { ROOT, finishTest, mcpSession, sleep, stopPids, releaseBrowsers } = require('./support.cjs');
 const { commandOf, isAlive } = require('../lib/procs');
 
 const PROJ = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-adopted-refusal-'));
@@ -107,6 +107,7 @@ const close = async (gate, query) => JSON.parse((await request('POST', gate, `/_
   } catch (error) {
     await stopPids([adoptedPid, foreign.pid].filter((pid) => pid !== null)).catch(() => {});
     session.stop();
+    await releaseBrowsers(PROJ).catch(() => {});
     await finishTest('adopted-refusal').catch(() => {});
     console.error(`adopted-refusal: FAILED: ${error.message}`);
     console.error(`gate log: ${GATE_LOG}`);

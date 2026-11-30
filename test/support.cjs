@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -11,6 +12,8 @@ const TOKEN = randomUUID();
 process.env.PWP_TEST_TOKEN = TOKEN;
 process.env.PLAYWRITER_NO_SANDBOX = '1';
 const TOKEN_MARK = `PWP_TEST_TOKEN=${TOKEN}\0`;
+const TEST_TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-test-')));
+process.env.TMPDIR = TEST_TMP;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const GONE_AFTER_PROBES = 3;
@@ -221,4 +224,80 @@ function mcpSession(proj, env = {}) {
   };
 }
 
-module.exports = { ROOT, WRAPPER, TOKEN, sleep, GONE_AFTER_PROBES, PROBE_GAP_MS, confirmedGone, processTable, projectProcs, label, summarize, stopPids, alive, finishTest, ownedRows, releaseDirectory, mcpSession };
+const within = (file, dir) => typeof file === 'string' && (file === dir || file.startsWith(dir + path.sep));
+const profileOf = (cmd) => /--user-data-dir=(\S+)/.exec(cmd)?.[1] ?? null;
+const projectOf = (env) => /(?:^|\0)PLAYWRITER_PROJECT_DIR=([^\0]*)/.exec(env)?.[1] ?? null;
+
+function browsersUnder(dir) {
+  return processRows().filter((row) => row.pid !== process.pid && row.state !== 'Z' && within(profileOf(row.cmd), dir));
+}
+
+function gatesUnder(dir) {
+  return processRows().filter((row) => row.pid !== process.pid && row.state !== 'Z' && row.cmd.includes('--gate') && within(projectOf(row.env), dir));
+}
+
+function recordedUnder(dir) {
+  const states = [];
+  const visit = (at, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'browser-profile') continue;
+      const next = path.join(at, entry.name);
+      if (entry.name === '.playwriter') states.push(next);
+      else if (depth > 0) visit(next, depth - 1);
+    }
+  };
+  visit(dir, 3);
+  const pids = [];
+  for (const state of states) {
+    const read = (name) => {
+      try {
+        return fs.readFileSync(path.join(state, name), 'utf8');
+      } catch {
+        return '';
+      }
+    };
+    const profile = path.join(state, 'browser-profile');
+    const browser = Number(read('browser.pid'));
+    if (browser && profileOf(processRows().find((row) => row.pid === browser)?.cmd ?? '') === profile) pids.push(browser);
+    for (const match of read('gate.log').matchAll(/gate pid=(\d+)/g)) {
+      const gate = Number(match[1]);
+      const row = processRows().find((candidate) => candidate.pid === gate);
+      if (row && row.cmd.includes('--gate') && projectOf(row.env) === path.dirname(state)) pids.push(gate);
+    }
+  }
+  return [...new Set(pids)];
+}
+
+async function releaseBrowsers(dir) {
+  const pids = [...new Set([...recordedUnder(dir), ...browsersUnder(dir).map((row) => row.pid), ...gatesUnder(dir).map((row) => row.pid)])];
+  if (pids.length > 0) await stopPids(pids);
+  return pids;
+}
+
+const killNow = (pids) => {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+};
+
+process.on('exit', (code) => {
+  const browsers = browsersUnder(TEST_TMP);
+  killNow([...browsers, ...gatesUnder(TEST_TMP)].map((row) => row.pid));
+  if (browsers.length > 0) {
+    process.stderr.write(`${path.basename(process.argv[1] ?? 'test')}: FAILED: left ${browsers.length} browser process(es) under ${TEST_TMP}, stopped by pid: ${browsers.map((row) => `${row.pid} ${row.cmd.slice(0, 160)}`).join('; ')}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if ((process.exitCode ?? code) === 0) fs.rmSync(TEST_TMP, { recursive: true, force: true });
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(128 + os.constants.signals[signal]));
+
+module.exports = { TEST_TMP, browsersUnder, gatesUnder, recordedUnder, releaseBrowsers, ROOT, WRAPPER, TOKEN, sleep, GONE_AFTER_PROBES, PROBE_GAP_MS, confirmedGone, processTable, projectProcs, label, summarize, stopPids, alive, finishTest, ownedRows, releaseDirectory, mcpSession };
