@@ -1,0 +1,38 @@
+diff --git a/node_modules/playwriter/dist/executor.js b/node_modules/playwriter/dist/executor.js
+index a05edfa..dc462ff 100644
+--- a/node_modules/playwriter/dist/executor.js
++++ b/node_modules/playwriter/dist/executor.js
+@@ -739,6 +739,25 @@ export class PlaywrightExecutor {
+     isHeadlessMode() {
+         return !!this.cdpConfig.headless;
+     }
++    reuseFreePages(context) {
++        const gate = /^wss?:\/\/([^/]+)\//.exec(this.cdpConfig.directCdpUrl || '')?.[1];
++        if (!gate) return;
++        const openPage = context.newPage.bind(context);
++        context.newPage = async (...args) => (await this.freePage(context, gate)) ?? openPage(...args);
++    }
++    async freePage(context, gate) {
++        const listing = await fetch(`http://${gate}/__pwp/pages`, { signal: AbortSignal.timeout(3000) }).then((res) => (res.ok ? res.json() : null), () => null);
++        const free = Array.isArray(listing?.free) ? listing.free : [];
++        for (const { id, url } of free) {
++            for (const page of context.pages().filter((candidate) => !candidate.isClosed() && candidate.url() === url)) {
++                const cdp = await context.newCDPSession(page).catch(() => null);
++                const info = cdp ? await cdp.send('Target.getTargetInfo').catch(() => null) : null;
++                await cdp?.detach().catch(() => { });
++                if (info?.targetInfo?.targetId === id) return page;
++            }
++        }
++        return null;
++    }
+     async defaultBrowserContext(browser) {
+         if (browser.contexts().length === 0) {
+             const session = await browser.newBrowserCDPSession();
+@@ -777,6 +796,7 @@ export class PlaywrightExecutor {
+                 this.clearConnectionState();
+             });
+             const context = await this.defaultBrowserContext(browser);
++            this.reuseFreePages(context);
+             context.setDefaultTimeout(60000);
+             context.setDefaultNavigationTimeout(10000);
+             context.on('page', (page) => {

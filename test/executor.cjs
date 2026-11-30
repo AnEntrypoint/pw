@@ -68,6 +68,7 @@ async function direct() {
     '--no-default-browser-check',
     '--headless=new',
     '--disable-gpu',
+    ...(process.env.PLAYWRITER_NO_SANDBOX ? ['--no-sandbox'] : []),
     'about:blank',
   ], { stdio: 'ignore' });
   let pid = null;

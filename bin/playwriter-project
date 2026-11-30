@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const net = require('node:net');
 const http = require('node:http');
+const https = require('node:https');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
@@ -29,6 +30,12 @@ const LAUNCHER_LOADED = fs.statSync(__filename).mtimeMs;
 const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 60000;
 const BLANK_GRACE_MS = 20000;
 const blankSince = new Map();
+const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
+const ORIGIN_QUIET_MS = 30000;
+const TIDY_DELAY_MS = 1500;
+const TAP_PAYLOAD_LIMIT = 65536;
+const WS_TEXT_OPCODE = 1;
+const ORIGIN_GONE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND']);
 const CHROME_TRIMS = [
   '--disable-extensions',
   '--disable-background-networking',
@@ -116,7 +123,8 @@ const USAGE = [
   '            PLAYWRITER_BROWSER_PATH, PLAYWRITER_NO_SANDBOX=1,',
   '            PLAYWRITER_CHROMIUM_ARGS (a JSON array of extra browser arguments; GPU-enabling ones keep the GPU on),',
   '            PLAYWRITER_WEBGPU=1 turns on the WebGPU labs in this project profile before Chromium starts, fresh or not,',
-  `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic)`,
+  `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic),`,
+  `            PLAYWRITER_PAGE_IDLE_MS (default ${PAGE_IDLE_MS}: a session that sends nothing this long no longer holds its pages)`,
 ].join('\n');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -166,6 +174,109 @@ function httpPut(port, urlPath, timeout = 3000) {
     req.on('timeout', () => {
       req.destroy();
       resolve(null);
+    });
+    req.end();
+  });
+}
+
+function wsMessages(onText, wanted) {
+  let head = Buffer.alloc(0);
+  let body = null;
+  let skip = 0;
+  const readHead = () => {
+    if (head.length < 2) return null;
+    const masked = (head[1] & 0x80) !== 0;
+    let length = head[1] & 0x7f;
+    let offset = 2;
+    if (length === 126) {
+      if (head.length < 4) return null;
+      length = head.readUInt16BE(2);
+      offset = 4;
+    } else if (length === 127) {
+      if (head.length < 10) return null;
+      length = Number(head.readBigUInt64BE(2));
+      offset = 10;
+    }
+    const keyBytes = masked ? 4 : 0;
+    if (head.length < offset + keyBytes) return null;
+    const mask = masked ? Buffer.from(head.subarray(offset, offset + keyBytes)) : null;
+    const wholeText = (head[0] & 0x80) !== 0 && (head[0] & 0x0f) === WS_TEXT_OPCODE;
+    const rest = head.subarray(offset + keyBytes);
+    head = Buffer.alloc(0);
+    if (wholeText && length <= TAP_PAYLOAD_LIMIT && wanted()) body = { length, mask, parts: [], got: 0 };
+    else skip = length;
+    return rest;
+  };
+  const deliver = () => {
+    const payload = Buffer.concat(body.parts);
+    if (body.mask) for (let i = 0; i < payload.length; i++) payload[i] ^= body.mask[i & 3];
+    body = null;
+    onText(payload.toString('utf8'));
+  };
+  return (chunk) => {
+    let data = chunk;
+    while (data.length > 0 || body?.got === body?.length) {
+      if (body) {
+        const take = Math.min(body.length - body.got, data.length);
+        body.parts.push(data.subarray(0, take));
+        body.got += take;
+        data = data.subarray(take);
+        if (body.got === body.length) deliver();
+        continue;
+      }
+      if (skip > 0) {
+        const take = Math.min(skip, data.length);
+        skip -= take;
+        data = data.subarray(take);
+        continue;
+      }
+      head = Buffer.concat([head, data]);
+      const rest = readHead();
+      if (rest === null) return;
+      data = rest;
+    }
+  };
+}
+
+function afterHttpHead(next) {
+  let head = Buffer.alloc(0);
+  return (chunk) => {
+    if (head === null) return next(chunk);
+    head = Buffer.concat([head, chunk]);
+    const end = head.indexOf('\r\n\r\n');
+    if (end < 0) return;
+    const rest = head.subarray(end + 4);
+    head = null;
+    if (rest.length > 0) next(rest);
+  };
+}
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+}
+
+function originState(url) {
+  return new Promise((resolve) => {
+    let target;
+    try {
+      target = new URL(url);
+    } catch {
+      return resolve('unknown');
+    }
+    const client = { 'http:': http, 'https:': https }[target.protocol];
+    if (!client) return resolve('unknown');
+    const req = client.request({ method: 'HEAD', host: target.hostname.replace(/^\[|\]$/g, ''), port: target.port || undefined, path: '/', timeout: 3000, rejectUnauthorized: false }, (res) => {
+      res.resume();
+      resolve('answers');
+    });
+    req.on('error', (error) => resolve(ORIGIN_GONE_CODES.has(error.code) ? 'gone' : 'unknown'));
+    req.on('timeout', () => {
+      resolve('unknown');
+      req.destroy();
     });
     req.end();
   });
@@ -730,6 +841,34 @@ function runGate({ gate, debug }) {
     req.pipe(up);
   };
 
+  const sessions = new Set();
+  const owners = new Map();
+  const pageSeen = new Map();
+  const originMisses = new Map();
+  const sessionActive = (session) => session.open && Date.now() - session.lastSent < PAGE_IDLE_MS;
+  const pageFree = (id) => !owners.has(id) || !sessionActive(owners.get(id));
+  const originQuiet = (id) => !owners.has(id) || !owners.get(id).open || Date.now() - owners.get(id).lastSent >= ORIGIN_QUIET_MS;
+  const fromSession = (session, text) => {
+    if (!text.includes('"Target.createTarget"') && !text.includes('"Target.attachToTarget"')) return;
+    const msg = parseFrame(text);
+    if (msg?.method === 'Target.createTarget') session.creating.add(msg.id);
+    if (msg?.method === 'Target.attachToTarget' && typeof msg.params?.targetId === 'string' && pageFree(msg.params.targetId)) owners.set(msg.params.targetId, session);
+  };
+  const fromBrowser = (session, text) => {
+    if (!text.includes('"targetId"')) return;
+    const msg = parseFrame(text);
+    if (!msg || !session.creating.delete(msg.id) || typeof msg.result?.targetId !== 'string') return;
+    owners.set(msg.result.targetId, session);
+    pageSeen.set(msg.result.targetId, Date.now());
+  };
+  const guarded = (tap) => (chunk) => {
+    try {
+      tap(chunk);
+    } catch (error) {
+      log(`page tracking failed: ${error.message}`);
+    }
+  };
+
   const proxyUpgrade = (req, socket, head) => {
     const up = net.connect(debug, HOST);
     sockets.add(up);
@@ -741,7 +880,17 @@ function runGate({ gate, debug }) {
     }
     up.write(`${lines.join('\r\n')}\r\n\r\n`);
     if (head.length) up.write(head);
+    const session = { open: true, lastSent: Date.now(), creating: new Set() };
+    sessions.add(session);
+    const tapSession = guarded(wsMessages((text) => fromSession(session, text), () => true));
+    const tapBrowser = guarded(afterHttpHead(wsMessages((text) => fromBrowser(session, text), () => session.creating.size > 0)));
+    if (head.length) tapSession(head);
     const end = () => {
+      if (session.open) {
+        session.open = false;
+        sessions.delete(session);
+        tidySoon();
+      }
       sockets.delete(up);
       sockets.delete(socket);
       up.destroy();
@@ -752,7 +901,12 @@ function runGate({ gate, debug }) {
     socket.on('error', end);
     socket.on('close', end);
     up.on('data', touch);
+    up.on('data', tapBrowser);
     socket.on('data', touch);
+    socket.on('data', (chunk) => {
+      session.lastSent = Date.now();
+      tapSession(chunk);
+    });
     socket.pipe(up);
     up.pipe(socket);
   };
@@ -781,6 +935,7 @@ function runGate({ gate, debug }) {
       res.end('ok\n');
       return setTimeout(() => handOver('handed over to a newer launcher'), 50);
     }
+    if (route === '/__pwp/pages') return respondJson(res, pagesPayload());
     if (route === '/__pwp/status') return respondJson(res, statusPayload({ pages: params.get('pages') !== '0' }));
     if (route === '/__pwp/close' && req.method === 'POST') return respondJson(res, closeFromCaller(params));
     if (route === '/__pwp/lease') {
@@ -833,6 +988,64 @@ function runGate({ gate, debug }) {
     const blank = pages.find((page) => page.url === 'about:blank');
     anchorId = blank ? blank.id : ((await httpPut(debug, '/json/new?about:blank', 3000))?.id ?? null);
     return pages;
+  };
+
+  const newestFirst = (pages) => [...pages].sort((a, b) => (pageSeen.get(b.id) ?? 0) - (pageSeen.get(a.id) ?? 0));
+  const callerPages = async () => {
+    const listed = chromeUp ? await httpJson(debug, '/json/list', 3000) : null;
+    return listed === null ? null : listed.filter(isCallerPage);
+  };
+  const pagesPayload = async () => {
+    const callers = (await callerPages()) ?? [];
+    return { free: newestFirst(callers.filter((page) => pageFree(page.id))).map(({ id, url }) => ({ id, url })) };
+  };
+
+  const closePage = async (page, reason) => {
+    await httpGet(debug, `/json/close/${page.id}`, 3000);
+    owners.delete(page.id);
+    pageSeen.delete(page.id);
+    originMisses.delete(page.id);
+    log(`closed page ${page.url}: ${reason}`);
+  };
+  const originGone = async (page) => {
+    if (page.url.startsWith('chrome-error://')) return true;
+    const misses = (await originState(page.url)) === 'gone' ? (originMisses.get(page.id) ?? 0) + 1 : 0;
+    originMisses.set(page.id, misses);
+    return misses >= GONE_AFTER_PROBES;
+  };
+  let tidying = null;
+  const tidyPages = () => {
+    tidying ??= (async () => {
+      const callers = await callerPages();
+      if (callers === null) return;
+      const listed = new Set(callers.map((page) => page.id));
+      for (const known of [owners, pageSeen, originMisses]) {
+        for (const id of [...known.keys()]) {
+          if (!listed.has(id)) known.delete(id);
+        }
+      }
+      const now = Date.now();
+      for (const page of callers) {
+        if (!pageSeen.has(page.id)) pageSeen.set(page.id, now);
+      }
+      const quiet = ![...sessions].some(sessionActive);
+      const surplus = newestFirst(callers.filter((page) => pageFree(page.id))).slice(1).filter((page) => quiet || owners.has(page.id));
+      for (const page of surplus) await closePage(page, owners.has(page.id) ? 'the session that opened it ended or went idle' : 'no session holds it');
+      const remaining = callers.filter((page) => !surplus.includes(page) && originQuiet(page.id));
+      for (const page of remaining) {
+        if (await originGone(page)) await closePage(page, `its origin ${originOf(page.url)} stopped answering`);
+      }
+    })().finally(() => {
+      tidying = null;
+    });
+    return tidying;
+  };
+  let tidyTimer = null;
+  const tidySoon = () => {
+    tidyTimer ??= setTimeout(() => {
+      tidyTimer = null;
+      tidyPages().catch((error) => log(`page tidy failed: ${error.message}`));
+    }, TIDY_DELAY_MS);
   };
 
   const closeBlankTabs = async () => {
@@ -903,6 +1116,7 @@ function runGate({ gate, debug }) {
     }
     const idle = Date.now() - lastActivity;
     if (chromeUp) await closeBlankTabs();
+    if (chromeUp) await tidyPages();
     if (chromeUp && idle >= IDLE_MS && leaseHolders.size === 0) {
       if (browser?.adopted) {
         chromeUp = false;
