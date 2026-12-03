@@ -93,6 +93,8 @@ function chromiumArgs() {
 }
 
 const enablesGpu = (flags) => flags.some((flag) => GPU_ENABLING_FLAGS.some((enabling) => flag === enabling || flag.startsWith(enabling + '=')));
+const hostHasGpu = () => process.platform !== 'linux' || fs.existsSync('/dev/dri') || fs.existsSync('/dev/dxg');
+const wantsGpu = (flags) => process.env.PLAYWRITER_DISABLE_GPU !== '1' && (hostHasGpu() || process.env.PLAYWRITER_WEBGPU === '1' || enablesGpu(flags));
 const cwdInsideProject = () => process.cwd() === PROJECT || process.cwd().startsWith(PROJECT + path.sep);
 const STATE = path.join(PROJECT, '.playwriter');
 const PROFILE = path.join(STATE, 'browser-profile');
@@ -123,7 +125,8 @@ const USAGE = [
   'install:    npx -y add-mcp "npx -y github:AnEntrypoint/pw" -n playwriter --all -g -y',
   'env:        PLAYWRITER_PROJECT_DIR (default: nearest ancestor of cwd with .playwriter, else with .git, else cwd),',
   '            PLAYWRITER_BROWSER_PATH, PLAYWRITER_NO_SANDBOX=1,',
-  '            PLAYWRITER_CHROMIUM_ARGS (a JSON array of extra browser arguments; GPU-enabling ones keep the GPU on),',
+  '            PLAYWRITER_CHROMIUM_ARGS (a JSON array of extra browser arguments),',
+  '            the GPU stays on when the host has one; PLAYWRITER_DISABLE_GPU=1 turns it off,',
   '            PLAYWRITER_WEBGPU=1 turns on the WebGPU labs in this project profile before Chromium starts, fresh or not,',
   `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic),`,
   `            PLAYWRITER_PAGE_IDLE_MS (default ${PAGE_IDLE_MS}: a session that sends nothing this long no longer holds its pages)`,
@@ -630,7 +633,7 @@ function runGate({ gate, debug }) {
       ...CHROME_TRIMS,
     ];
     const extra = chromiumArgs();
-    if (process.env.PLAYWRITER_WEBGPU !== '1' && !enablesGpu(extra)) args.push('--disable-gpu');
+    if (!wantsGpu(extra)) args.push('--disable-gpu');
     if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) args.push('--headless=new');
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
     if (process.env.PLAYWRITER_RESTORE_SESSION !== '0') args.push('--restore-last-session');

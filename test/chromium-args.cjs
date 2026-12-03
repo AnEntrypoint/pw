@@ -62,6 +62,20 @@ const gone = async (pids) => {
     assert.ok(!first.command.includes(second.dir) && !second.command.includes(first.dir), 'a browser command line names the other project');
     assert.ok(!first.command.includes(second.flags[1]) && !second.command.includes(first.flags[1]), 'a browser carries the other project flags');
 
+    for (const [name, disable] of [['plain', ''], ['off', '1']]) {
+      const dir = makeProject(name);
+      dirs.push(dir);
+      const env = { ...environmentFor('[]'), PLAYWRITER_DISABLE_GPU: disable };
+      delete env.PLAYWRITER_WEBGPU;
+      const result = spawnSync(process.execPath, [LAUNCHER, 'start'], { cwd: dir, env, encoding: 'utf8', timeout: 120000 });
+      assert.equal(result.status, 0, 'start in project ' + name + ' failed: ' + result.stderr.slice(-400));
+      const browser = Number(fs.readFileSync(path.join(stateOf(dir), 'browser.pid'), 'utf8'));
+      started.push(browser, gatePidOf(dir));
+      const off = (commandOf(browser) ?? '').split(' ').includes('--disable-gpu');
+      const expected = disable === '1' || (process.platform === 'linux' && !fs.existsSync('/dev/dri') && !fs.existsSync('/dev/dxg'));
+      assert.equal(off, expected, 'the browser of project ' + name + (off ? ' runs with --disable-gpu' : ' lacks --disable-gpu') + ' on this host with no GPU flags configured');
+    }
+
     const invalidDir = makeProject('invalid');
     dirs.push(invalidDir);
     for (const bad of ['not json', '{"a":1}', '["--ok", 3]']) {
