@@ -30,6 +30,7 @@ const LAUNCHER_LOADED = fs.statSync(__filename).mtimeMs;
 const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 60000;
 const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
 const ORIGIN_QUIET_MS = 30000;
+const BLANK_GRACE_MS = Number(process.env.PLAYWRITER_BLANK_GRACE_MS) || 20000;
 const TIDY_DELAY_MS = 1500;
 const TAP_PAYLOAD_LIMIT = 65536;
 const WS_TEXT_OPCODE = 1;
@@ -695,7 +696,9 @@ function runGate({ gate, debug }) {
     starting ??= (async () => {
       if (await probe()) await adopt();
       else await startChrome();
+      launchPages = new Set(((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page').map((target) => target.id));
       await closeBlankTabs();
+      launchPages = null;
       chromeUp = true;
       missedProbes = 0;
       lastStartFailure = null;
@@ -987,6 +990,8 @@ function runGate({ gate, debug }) {
   });
 
   let anchorId = null;
+  let launchPages = null;
+  const blankSeen = new Map();
   const keepAnchor = async () => {
     const pages = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
     if (pages.some((page) => page.id === anchorId)) return pages;
@@ -1058,10 +1063,13 @@ function runGate({ gate, debug }) {
   const closeBlankTabs = async () => {
     const pages = await keepAnchor();
     const blank = pages.filter((page) => page.url === 'about:blank');
+    for (const id of [...blankSeen.keys()]) if (!blank.some((page) => page.id === id)) blankSeen.delete(id);
     const hasCaller = pages.some((page) => page.url !== 'about:blank');
     const keeper = hasCaller ? null : (blank.find((page) => page.id === anchorId) ?? blank[0]);
     for (const page of blank) {
-      if (page !== keeper && pageFree(page.id)) await httpGet(debug, `/json/close/${page.id}`, 3000);
+      if (!blankSeen.has(page.id)) blankSeen.set(page.id, Date.now());
+      const settled = launchPages?.has(page.id) || Date.now() - blankSeen.get(page.id) >= BLANK_GRACE_MS;
+      if (page !== keeper && pageFree(page.id) && settled) await httpGet(debug, `/json/close/${page.id}`, 3000);
     }
   };
 

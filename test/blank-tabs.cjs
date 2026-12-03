@@ -79,6 +79,33 @@ async function closeBrowser(port) {
       assert.ok(blank.length <= 1, `after launch ${run} at most one about:blank page exists, found ${blank.length}`);
     }
 
+    const runPort = readPort(proj, 'debug-port');
+    const made = await getJson(runPort, '/json/new?about:blank', 'PUT');
+    assert.ok(made?.id, 'a run opened a blank page while the browser was up');
+    await sleep(3000);
+    const siteUrl = `http://127.0.0.1:${site.address().port}/`;
+    const before = (await pagesOf(runPort)).find((page) => page.id === made.id);
+    assert.ok(before, 'the blank page a run opened is still open 3 s later, before its navigation starts');
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(before.webSocketDebuggerUrl);
+      const timer = setTimeout(() => reject(new Error('the navigation did not answer')), 10000);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Page.navigate', params: { url: siteUrl } }));
+      ws.onmessage = (event) => {
+        if (JSON.parse(event.data).id !== 1) return;
+        clearTimeout(timer);
+        ws.close();
+        resolve();
+      };
+      ws.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error('the page websocket failed'));
+      };
+    });
+    await sleep(TIDY_WAIT_MS);
+    const after = (await pagesOf(runPort)).find((page) => page.id === made.id);
+    assert.ok(after && after.url === siteUrl, `the run's page navigated to the site and stayed open, found ${after ? after.url : 'closed'}`);
+    console.log('blank-tabs: a page a run opened navigated to the site after a delay');
+
     const port = readPort(proj, 'debug-port');
     const opened = await getJson(port, `/json/new?http://127.0.0.1:${site.address().port}/`, 'PUT');
     assert.ok(opened?.id, 'a page opened on the site');
