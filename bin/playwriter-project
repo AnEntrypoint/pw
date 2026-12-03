@@ -28,8 +28,6 @@ const START_ATTEMPTS = 3;
 const LAUNCHER_BUILD = crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex').slice(0, 12);
 const LAUNCHER_LOADED = fs.statSync(__filename).mtimeMs;
 const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 60000;
-const BLANK_GRACE_MS = 20000;
-const blankSince = new Map();
 const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
 const ORIGIN_QUIET_MS = 30000;
 const TIDY_DELAY_MS = 1500;
@@ -694,7 +692,7 @@ function runGate({ gate, debug }) {
     starting ??= (async () => {
       if (await probe()) await adopt();
       else await startChrome();
-      await keepAnchor();
+      await closeBlankTabs();
       chromeUp = true;
       missedProbes = 0;
       lastStartFailure = null;
@@ -989,8 +987,8 @@ function runGate({ gate, debug }) {
   const keepAnchor = async () => {
     const pages = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
     if (pages.some((page) => page.id === anchorId)) return pages;
-    const blank = pages.find((page) => page.url === 'about:blank');
-    anchorId = blank ? blank.id : ((await httpPut(debug, '/json/new?about:blank', 3000))?.id ?? null);
+    const anchor = pages.find((page) => page.url !== 'about:blank') ?? pages[0];
+    anchorId = anchor ? anchor.id : ((await httpPut(debug, '/json/new?about:blank', 3000))?.id ?? null);
     return pages;
   };
 
@@ -1005,6 +1003,8 @@ function runGate({ gate, debug }) {
   };
 
   const closePage = async (page, reason) => {
+    const listed = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
+    if (listed.length <= 1) await httpPut(debug, '/json/new?about:blank', 3000);
     await httpGet(debug, `/json/close/${page.id}`, 3000);
     owners.delete(page.id);
     pageSeen.delete(page.id);
@@ -1055,17 +1055,10 @@ function runGate({ gate, debug }) {
   const closeBlankTabs = async () => {
     const pages = await keepAnchor();
     const blank = pages.filter((page) => page.url === 'about:blank');
-    const now = Date.now();
-    for (const id of [...blankSince.keys()]) {
-      if (!blank.some((page) => page.id === id)) blankSince.delete(id);
-    }
+    const hasCaller = pages.some((page) => page.url !== 'about:blank');
+    const keeper = hasCaller ? null : (blank.find((page) => page.id === anchorId) ?? blank[0]);
     for (const page of blank) {
-      if (!blankSince.has(page.id)) blankSince.set(page.id, now);
-    }
-    if (pages.length > blank.length && blank.length > 0) {
-      for (const page of blank) {
-        if (page.id !== anchorId && now - blankSince.get(page.id) >= BLANK_GRACE_MS) await httpGet(debug, `/json/close/${page.id}`, 3000);
-      }
+      if (page !== keeper && pageFree(page.id)) await httpGet(debug, `/json/close/${page.id}`, 3000);
     }
   };
 

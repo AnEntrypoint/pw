@@ -30,6 +30,8 @@ The manual is `docs/index.html`. It covers the install options, the modes, the f
 
 A project keeps one page. `context.newPage()` in a session hands back a page no live session holds, when the project has one, and opens a new page only when it has none. The gate follows each session's CDP connection: a page the session created, or attached to while no other live session held it, is that session's page. When a session's connection closes, or it sends nothing for `PLAYWRITER_PAGE_IDLE_MS` (default 600000), its pages are no longer held. The gate keeps the newest page no session holds and closes the others; a page no session ever held is closed only while no session is active. A page whose origin refuses three probes in a row, or that shows a Chrome error page, is closed once its session has been quiet for 30 seconds. `about:blank` pages follow the blank-tab grace and the anchor page. `GET /__pwp/pages` on the gate lists the pages no session holds, newest first.
 
+A browser keeps at most one `about:blank` page. After launch, restart and restore, and on every tidy, the gate closes each `about:blank` page that no live session holds, and keeps one only while no other page exists; it opens a new `about:blank` only when the browser has no page at all. `test/blank-tabs.cjs` restarts the browser with restore three times and fails on a second blank page.
+
 ## Browsers on this machine
 
 A process counts as a browser when its program is Chromium or Chrome and it has no `--type=` argument. That leaves out renderer, GPU and helper processes. Linux reads `/proc`; macOS runs `ps`. Each browser line gives:
