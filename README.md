@@ -57,3 +57,7 @@ The reply is JSON: the action, the target, what was closed, what was refused and
 A gate that runs code from before the browsers tool does not report `closeVerb` in its status, so `browsers close` is refused on it until it goes idle and exits.
 
 Limits: Windows is not covered by the browser scan or the browsers tool. The block says so, and close is refused. macOS is scanned with ps and is not tested. The default browser is listed with owner none and is never closed by the tool.
+
+## GPU
+
+The browser renders on the GPU when the host has one; `PLAYWRITER_DISABLE_GPU=1` turns it off. `GPU_CHROME_ICD` (a Vulkan ICD file) picks the GPU, and changing it restarts the browser. `npm run webgpu` proves a hardware WebGPU adapter by running a compute shader and reading the result back; `PWP_EXPECT_VENDOR` also checks the vendor.

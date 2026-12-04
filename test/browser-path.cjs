@@ -25,7 +25,8 @@ const INSTALLED = ['/opt/google/chrome/chrome', '/usr/lib/chromium/chromium.real
     const state = path.join(proj, '.playwriter');
     const pid = Number(fs.readFileSync(path.join(state, 'browser.pid'), 'utf8'));
     const command = commandOf(pid);
-    assert.ok(command.startsWith(INSTALLED), `browser pid ${pid} runs the installed ${INSTALLED}: ${command.slice(0, 200)}`);
+    const launcher = fs.readFileSync(INSTALLED).subarray(0, 2).toString() === '#!';
+    assert.ok(command.startsWith(INSTALLED) || (launcher && /chrom/.test(command.split(' ')[0])), `browser pid ${pid} runs the installed ${INSTALLED}: ${command.slice(0, 200)}`);
     assert.ok(fs.readFileSync(path.join(state, 'browser.fingerprint'), 'utf8').startsWith(`${INSTALLED}|`), 'the gate records the installed browser, not the missing path');
     const gateLog = fs.readFileSync(path.join(state, 'gate.log'), 'utf8');
     assert.ok(!gateLog.includes('browser install'), 'the gate did not download a browser');

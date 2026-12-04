@@ -129,6 +129,7 @@ const USAGE = [
   '            PLAYWRITER_CHROMIUM_ARGS (a JSON array of extra browser arguments),',
   '            the GPU stays on when the host has one; PLAYWRITER_DISABLE_GPU=1 turns it off,',
   '            PLAYWRITER_WEBGPU=1 turns on the WebGPU labs in this project profile before Chromium starts, fresh or not,',
+  '            GPU_CHROME_ICD (a Vulkan ICD file) picks the GPU the browser renders on,',
   `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic),`,
   `            PLAYWRITER_PAGE_IDLE_MS (default ${PAGE_IDLE_MS}: a session that sends nothing this long no longer holds its pages)`,
 ].join('\n');
@@ -159,7 +160,15 @@ const browserBinary = () => {
   }
   return '';
 };
-const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
+const gpuIcd = () => process.env.GPU_CHROME_ICD || '';
+function browserEnv() {
+  const icd = gpuIcd();
+  if (!icd) return process.env;
+  if (!fs.existsSync(icd)) throw new Error(`GPU_CHROME_ICD ${icd} does not exist`);
+  const offload = path.basename(icd).includes('nvidia') ? { __NV_PRIME_RENDER_OFFLOAD: '1', __GLX_VENDOR_LIBRARY_NAME: 'nvidia' } : {};
+  return { ...process.env, VK_ICD_FILENAMES: icd, ...offload };
+}
+const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : '', gpuIcd()].join('|');
 const isCallerPage = (target) => target.type === 'page' && !target.url.startsWith('about:') && !target.url.startsWith('chrome://') && !target.url.startsWith('devtools://');
 const playwriterSpawn = (args, options = {}) => spawn(process.execPath, [PLAYWRITER_BIN, ...args], { cwd: PROJECT, ...options });
 
@@ -644,7 +653,7 @@ function runGate({ gate, debug }) {
     const from = fs.statSync(BROWSER_LOG).size;
     const out = fs.openSync(BROWSER_LOG, 'a');
     let exited = null;
-    chromeProc = spawn(bin, args, { detached: true, stdio: ['ignore', out, out] });
+    chromeProc = spawn(bin, args, { detached: true, stdio: ['ignore', out, out], env: browserEnv() });
     chromeProc.on('error', (error) => log(`browser spawn error: ${error.message}`));
     chromeProc.once('exit', (code, signal) => { exited = code ?? signal; });
     chromeProc.unref();
