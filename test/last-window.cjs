@@ -6,7 +6,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { WRAPPER, finishTest, projectProcs, releaseBrowsers, sleep, stopPids } = require('./support.cjs');
 
+const IDLE_MS = 9000;
 const SETTLE_MS = 12000;
+const EXIT_MS = 25000;
 const START_TIMEOUT_MS = 90000;
 const BLANK_WAIT_MS = 15000;
 
@@ -87,9 +89,12 @@ async function waitForNoBlank(port) {
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-last-window-'));
   let lease = null;
   try {
+    process.env.PLAYWRITER_IDLE_MS = String(IDLE_MS);
     const started = await start(proj);
     assert.equal(started.code, 0, 'the launcher starts: ' + started.stderr.slice(0, 400));
     const gate = readPort(proj, 'port');
+    const gatePid = Number(/gate pid=(\d+)/.exec(fs.readFileSync(path.join(proj, '.playwriter', 'gate.log'), 'utf8'))?.[1]);
+    assert.ok(gatePid > 0, 'the gate log names the gate pid');
     const debug = readPort(proj, 'debug-port');
     const pid = readFile(proj, 'browser.pid');
     lease = http.get({ host: '127.0.0.1', port: gate, path: '/__pwp/lease', headers: { 'x-pwp-pid': String(process.pid) } }, () => {});
@@ -103,8 +108,15 @@ async function waitForNoBlank(port) {
     await sleep(SETTLE_MS);
     assert.ok(alive(pid), 'the browser process is alive after the client closed its last page through the gate CDP, lease held');
     assert.ok((await getJson(debug, '/json/version')) !== null, 'the browser still answers on its debug port after the CDP close of the last page');
+
     console.log('last-window: CDP close of the last page left the browser up');
 
+    const previous = lease;
+    lease = http.get({ host: '127.0.0.1', port: gate, path: '/__pwp/lease', headers: { 'x-pwp-pid': String(process.pid) } }, () => {});
+    lease.on('error', () => {});
+    await sleep(1500);
+    if (previous) previous.destroy();
+    await sleep(1500);
     const second = await getJson(gate, '/json/new?data:text/html,<title>second</title>', 'PUT');
     assert.ok(second?.id, 'the client opened a second page through the gate');
     for (const blank of blankOf(await pagesOf(debug))) await closeThroughGateCdp(gate, blank.id);
@@ -114,6 +126,12 @@ async function waitForNoBlank(port) {
     assert.ok(alive(pid), 'the browser process is alive after the client closed its last page through the gate HTTP, lease held');
     assert.ok((await getJson(debug, '/json/version')) !== null, 'the browser still answers on its debug port after the HTTP close of the last page');
     console.log('last-window: HTTP close of the last page left the browser up');
+    if (lease) lease.destroy();
+    lease = null;
+    const released = Date.now();
+    while (alive(gatePid) && Date.now() - released < EXIT_MS) await sleep(500);
+    assert.ok(!alive(gatePid), 'the gate exits within ' + EXIT_MS + ' ms after the client released its lease (start hold ' + IDLE_MS + ' ms)');
+    console.log('last-window: the gate exited after the last lease was released');
   } finally {
     if (lease) lease.destroy();
     await releaseBrowsers(proj);
