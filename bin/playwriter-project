@@ -768,8 +768,9 @@ function runGate({ gate, debug }) {
     const listed = (await probe()) ? await httpJson(debug, '/json/list', 3000) : null;
     if (listed === null) return !browserDead();
     const open = listed.some(isCallerPage);
+    const anchored = anchorId !== null && listed.some((target) => target.id === anchorId);
     if (open) holdUntil = 0;
-    return open || Date.now() < holdUntil;
+    return open || anchored || Date.now() < holdUntil;
   };
 
   const releaseBrowser = async (reason) => {
@@ -1063,6 +1064,10 @@ function runGate({ gate, debug }) {
   const closeBlankTabs = async () => {
     const pages = await keepAnchor();
     const blank = pages.filter((page) => page.url === 'about:blank');
+    if (!pages.some((page) => page.url !== 'about:blank') && !blank.some((page) => page.id === anchorId)) {
+      const made = await httpPut(debug, '/json/new?about:blank', 3000);
+      if (made?.id) anchorId = made.id;
+    }
     for (const id of [...blankSeen.keys()]) if (!blank.some((page) => page.id === id)) blankSeen.delete(id);
     const hasCaller = pages.some((page) => page.url !== 'about:blank');
     const keeper = hasCaller ? null : (blank.find((page) => page.id === anchorId) ?? blank[0]);
