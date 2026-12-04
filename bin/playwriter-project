@@ -168,7 +168,7 @@ function browserEnv() {
   const offload = path.basename(icd).includes('nvidia') ? { __NV_PRIME_RENDER_OFFLOAD: '1', __GLX_VENDOR_LIBRARY_NAME: 'nvidia' } : {};
   return { ...process.env, VK_ICD_FILENAMES: icd, ...offload };
 }
-const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : '', gpuIcd()].join('|');
+const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : '', gpuIcd()].filter(Boolean).join('|');
 const isCallerPage = (target) => target.type === 'page' && !target.url.startsWith('about:') && !target.url.startsWith('chrome://') && !target.url.startsWith('devtools://');
 const playwriterSpawn = (args, options = {}) => spawn(process.execPath, [PLAYWRITER_BIN, ...args], { cwd: PROJECT, ...options });
 
