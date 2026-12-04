@@ -768,9 +768,12 @@ function runGate({ gate, debug }) {
     const listed = (await probe()) ? await httpJson(debug, '/json/list', 3000) : null;
     if (listed === null) return !browserDead();
     const open = listed.some(isCallerPage);
-    const anchored = anchorId !== null && listed.some((target) => target.id === anchorId);
     if (open) holdUntil = 0;
-    return open || anchored || Date.now() < holdUntil;
+    if (leaseHolders.size > 0 && !open && !listed.some((target) => target.id === anchorId)) {
+      const made = await httpPut(debug, '/json/new?about:blank', 3000);
+      if (made?.id) anchorId = made.id;
+    }
+    return open || leaseHolders.size > 0 || Date.now() < holdUntil;
   };
 
   const releaseBrowser = async (reason) => {
