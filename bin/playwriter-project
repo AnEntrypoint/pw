@@ -881,6 +881,37 @@ function runGate({ gate, debug }) {
     }
   };
 
+  const anchorBeforeLastClose = async (targetId) => {
+    const listed = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
+    const callers = listed.filter(isCallerPage);
+    if (!callers.some((page) => page.id === targetId) || callers.length > 1) return;
+    if (listed.some((page) => page.url === 'about:blank' && page.id !== targetId)) return;
+    const made = await httpPut(debug, '/json/new?about:blank', 3000);
+    if (made?.id) anchorId = made.id;
+  };
+  const forwarder = (up) => {
+    let queue = Promise.resolve();
+    let closing = [];
+    const frames = wsMessages((text) => {
+      if (!text.includes('Target.closeTarget')) return;
+      try {
+        const msg = JSON.parse(text);
+        if (typeof msg.params?.targetId === 'string') closing.push(msg.params.targetId);
+      } catch {}
+    }, () => true);
+    const forward = (chunk) => {
+      closing = [];
+      frames(chunk);
+      const ids = closing;
+      queue = queue.then(async () => {
+        for (const id of ids) await anchorBeforeLastClose(id).catch((error) => log(`anchor before close failed: ${error.message}`));
+        if (!up.destroyed) up.write(chunk);
+      });
+    };
+    forward.end = () => { queue = queue.then(() => up.end()); };
+    return forward;
+  };
+
   const proxyUpgrade = (req, socket, head) => {
     const up = net.connect(debug, HOST);
     sockets.add(up);
@@ -891,12 +922,12 @@ function runGate({ gate, debug }) {
       lines.push(name.toLowerCase() === 'host' ? `Host: ${HOST}:${debug}` : `${name}: ${req.rawHeaders[i + 1]}`);
     }
     up.write(`${lines.join('\r\n')}\r\n\r\n`);
-    if (head.length) up.write(head);
     const session = { open: true, lastSent: Date.now(), creating: new Set() };
     sessions.add(session);
     const tapSession = guarded(wsMessages((text) => fromSession(session, text), () => true));
     const tapBrowser = guarded(afterHttpHead(wsMessages((text) => fromBrowser(session, text), () => session.creating.size > 0)));
-    if (head.length) tapSession(head);
+    const forward = forwarder(up);
+    if (head.length) { tapSession(head); forward(head); }
     const end = () => {
       if (session.open) {
         session.open = false;
@@ -918,8 +949,9 @@ function runGate({ gate, debug }) {
     socket.on('data', (chunk) => {
       session.lastSent = Date.now();
       tapSession(chunk);
+      forward(chunk);
     });
-    socket.pipe(up);
+    socket.on('end', () => forward.end());
     up.pipe(socket);
   };
 
@@ -979,7 +1011,10 @@ function runGate({ gate, debug }) {
       return res.end('ok\n');
     }
     touch();
-    ensureChrome().then(() => proxyHttp(req, res), (error) => fail(res, error));
+    ensureChrome().then(async () => {
+      if (req.url.startsWith('/json/close/')) await anchorBeforeLastClose(req.url.slice('/json/close/'.length).split('?')[0]).catch((error) => log(`anchor before close failed: ${error.message}`));
+      proxyHttp(req, res);
+    }, (error) => fail(res, error));
   });
 
   server.on('upgrade', (req, socket, head) => {

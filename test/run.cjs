@@ -7,7 +7,7 @@ const STEPS = [
   ['start.cjs'], ['browser-path.cjs'], ['signal.cjs'], ['callprobe.cjs'], ['negative-control.cjs'], ['live-browser.cjs'],
   ['executor.cjs', 'direct'], ['executor.cjs', 'headless'], ['giveup.cjs'], ['close-noop.cjs'], ['close-refusals.cjs'],
   ['platform-listing.cjs'], ['adopted-refusal.cjs'], ['commandof-win32.cjs'], ['teardown-hold.cjs'], ['chromium-args.cjs'],
-  ['chromium-args-red.cjs'], ['one-page.cjs'], ['blank-tabs.cjs'], ['stray-check.cjs'],
+  ['chromium-args-red.cjs'], ['one-page.cjs'], ['blank-tabs.cjs'], ['last-window.cjs'], ['stray-check.cjs'],
 ];
 const only = process.argv.slice(2);
 const steps = only.length > 0 ? STEPS.filter(([file]) => only.includes(file) || only.includes(path.basename(file, '.cjs'))) : STEPS;
