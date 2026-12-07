@@ -81,6 +81,11 @@ const PROJECT_SOURCE = process.env.PLAYWRITER_PROJECT_SOURCE || (process.env.PLA
 function chromiumArgs() {
   const raw = process.env[CHROMIUM_ARGS_VARIABLE];
   if (raw === undefined || raw === '') return [];
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('[')) {
+    const flags = trimmed.split(/\s+/).filter(Boolean);
+    if (flags.every((flag) => flag.startsWith('--'))) return flags;
+  }
   let parsed;
   try {
     parsed = JSON.parse(raw);
