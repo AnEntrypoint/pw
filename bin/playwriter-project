@@ -99,10 +99,22 @@ const wantsGpu = (flags) => process.env.PLAYWRITER_DISABLE_GPU !== '1' && (hostH
 const cwdInsideProject = () => process.cwd() === PROJECT || process.cwd().startsWith(PROJECT + path.sep);
 const STATE = path.join(PROJECT, '.playwriter');
 const PROFILE_ROOT = process.env.PLAYWRITER_PROFILE_ROOT || '/data/workspace/tmp';
-const PROFILE_HOME = path.join(PROFILE_ROOT, path.basename(PROJECT));
-const PROFILE = process.env.PLAYWRITER_PROFILE_DIR || path.join(PROFILE_HOME, 'chrome-profile');
+const SCRATCH_ROOT = require('node:os').tmpdir();
+const IN_SCRATCH = PROJECT === SCRATCH_ROOT || PROJECT.startsWith(SCRATCH_ROOT + path.sep);
+function profileHome() {
+  const base = path.join(PROFILE_ROOT, path.basename(PROJECT));
+  let owner = null;
+  try {
+    owner = fs.readFileSync(path.join(base, 'project'), 'utf8').trim();
+  } catch {}
+  if (owner === null || owner === PROJECT) return base;
+  const tag = require('node:crypto').createHash('sha1').update(PROJECT).digest('hex').slice(0, 8);
+  return path.join(PROFILE_ROOT, `${path.basename(PROJECT)}-${tag}`);
+}
+const PROFILE = process.env.PLAYWRITER_PROFILE_DIR || (IN_SCRATCH ? path.join(STATE, 'browser-profile') : path.join(profileHome(), 'chrome-profile'));
 const PROFILE_OWNER = path.join(path.dirname(PROFILE), 'project');
 function claimProfile() {
+  if (path.basename(PROFILE) !== 'chrome-profile') return;
   fs.mkdirSync(path.dirname(PROFILE), { recursive: true });
   if (!fs.existsSync(PROFILE_OWNER)) return fs.writeFileSync(PROFILE_OWNER, PROJECT + '\n');
   const owner = fs.readFileSync(PROFILE_OWNER, 'utf8').trim();
