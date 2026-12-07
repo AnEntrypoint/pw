@@ -98,7 +98,16 @@ const hostHasGpu = () => process.platform !== 'linux' || fs.existsSync('/dev/dri
 const wantsGpu = (flags) => process.env.PLAYWRITER_DISABLE_GPU !== '1' && (hostHasGpu() || process.env.PLAYWRITER_WEBGPU === '1' || enablesGpu(flags));
 const cwdInsideProject = () => process.cwd() === PROJECT || process.cwd().startsWith(PROJECT + path.sep);
 const STATE = path.join(PROJECT, '.playwriter');
-const PROFILE = path.join(STATE, 'browser-profile');
+const PROFILE_ROOT = process.env.PLAYWRITER_PROFILE_ROOT || '/data/workspace/tmp';
+const PROFILE_HOME = path.join(PROFILE_ROOT, path.basename(PROJECT));
+const PROFILE = process.env.PLAYWRITER_PROFILE_DIR || path.join(PROFILE_HOME, 'chrome-profile');
+const PROFILE_OWNER = path.join(path.dirname(PROFILE), 'project');
+function claimProfile() {
+  fs.mkdirSync(path.dirname(PROFILE), { recursive: true });
+  if (!fs.existsSync(PROFILE_OWNER)) return fs.writeFileSync(PROFILE_OWNER, PROJECT + '\n');
+  const owner = fs.readFileSync(PROFILE_OWNER, 'utf8').trim();
+  if (owner !== PROJECT) throw new Error(`profile ${PROFILE} belongs to project ${owner}, not ${PROJECT}; set PLAYWRITER_PROFILE_DIR`);
+}
 const GATE_LOG = path.join(STATE, 'gate.log');
 const BROWSER_LOG = path.join(STATE, 'browser.log');
 const LOG_LIMIT_BYTES = (Number(process.env.PLAYWRITER_LOG_LIMIT_MB) || 5) * 1048576;
@@ -623,6 +632,7 @@ function runGate({ gate, debug }) {
   };
 
   const startChrome = async () => {
+    claimProfile();
     fs.mkdirSync(PROFILE, { recursive: true });
     const owner = liveProfileOwner();
     if (owner) {
