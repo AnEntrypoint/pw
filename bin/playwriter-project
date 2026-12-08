@@ -1684,10 +1684,16 @@ async function main(argv) {
     const outcome = answer.status === 200
       ? { ready: true }
       : { ready: false, reason: gateFailureSince(from) ?? (timedOut ? `no answer on port ${ports.gate} within ${START_DEADLINE_MS / 1000} s` : answer.error ?? `HTTP ${answer.status}`) };
-    console.error(outcome.ready ? `playwriter-project: browser ready (profile ${PROFILE})` : `playwriter-project: browser failed: ${outcome.reason}; gate log ${GATE_LOG}`);
-    if (outcome.ready) await httpGet(ports.gate, `/__pwp/hold?ms=${IDLE_MS}`, 2000);
+    let held = !outcome.ready;
+    for (let attempt = 0; attempt < 5 && !held; attempt += 1) {
+      const reply = await httpGet(ports.gate, `/__pwp/hold?ms=${IDLE_MS}`, 5000);
+      held = reply.status === 200;
+    }
+    if (outcome.ready && !held) outcome.reason = `the gate on port ${ports.gate} did not take the start hold of ${IDLE_MS} ms after 5 tries, so the browser would stop before the next call`;
+    const started = outcome.ready && held;
+    console.error(started ? `playwriter-project: browser ready (profile ${PROFILE})` : `playwriter-project: browser failed: ${outcome.reason}; gate log ${GATE_LOG}`);
     lease.destroy();
-    process.exit(outcome.ready ? 0 : 1);
+    process.exit(started ? 0 : 1);
   }
 
   const newSession = argv[0] === 'session' && (argv.length === 1 || argv[1].startsWith('-'));
