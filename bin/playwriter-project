@@ -10,6 +10,7 @@ const { spawn, execFile, execFileSync } = require('node:child_process');
 const { listBrowsers, browserLines, browserReport } = require('../lib/browsers');
 const { signalPid } = require('../lib/signal');
 const { commandOf } = require('../lib/procs');
+const { wsMessages } = require('../lib/ws-frames');
 
 let PLAYWRITER_DIR;
 try {
@@ -32,8 +33,6 @@ const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
 const ORIGIN_QUIET_MS = 30000;
 const BLANK_GRACE_MS = Number(process.env.PLAYWRITER_BLANK_GRACE_MS) || 20000;
 const TIDY_DELAY_MS = 1500;
-const TAP_PAYLOAD_LIMIT = 65536;
-const WS_TEXT_OPCODE = 1;
 const ORIGIN_GONE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND']);
 const CHROME_TRIMS = [
   '--disable-extensions',
@@ -133,7 +132,7 @@ function rotateLog(file) {
     if (fs.statSync(file).size > LOG_LIMIT_BYTES) fs.renameSync(file, `${file}.1`);
   } catch {}
 }
-const LINUX_BROWSERS = ['/opt/google/chrome/chrome', '/usr/lib/chromium/chromium.real'];
+const LINUX_BROWSERS = ['/data/cache/bin/chromium', '/usr/lib/chromium/chromium.real'];
 if (process.env.PLAYWRITER_BROWSER_PATH && !fs.existsSync(process.env.PLAYWRITER_BROWSER_PATH)) {
   console.error(`playwriter-project: PLAYWRITER_BROWSER_PATH ${process.env.PLAYWRITER_BROWSER_PATH} does not exist; using an installed Chromium`);
   delete process.env.PLAYWRITER_BROWSER_PATH;
@@ -145,7 +144,7 @@ const WEBGPU_LABS = ['enable-unsafe-webgpu', 'enable-vulkan@1', 'enable-webgpu-d
 const USAGE = [
   'usage: playwriter-project [start | status [--json] | session [flags] | help | playwriter-args...]',
   '  (no args)  playwriter MCP server bound to this project browser (use in .mcp.json); each tool result ends with a status block',
-  '  start      open this project browser and check it answers; it stays up while a session holds a lease, a page is open, or for the idle time',
+  '  start      open this project browser and check it answers; it stays up while a session holds a lease or a connection, or for the idle time',
   '  status     show the gate, every Chromium browser on this machine, and the pages of this project; --json prints JSON',
   '  session    create a CLI session bound to this project browser',
   '  <args>     run `playwriter <args>` bound to this project browser',
@@ -156,7 +155,7 @@ const USAGE = [
   '            the GPU stays on when the host has one; PLAYWRITER_DISABLE_GPU=1 turns it off,',
   '            PLAYWRITER_WEBGPU=1 turns on the WebGPU labs in this project profile before Chromium starts, fresh or not,',
   '            GPU_CHROME_ICD (a Vulkan ICD file) picks the GPU the browser renders on,',
-  `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic),`,
+  `            PLAYWRITER_IDLE_MS (default ${IDLE_MS}: browser stops after this long with no traffic, no lease, no start hold and no active session),`,
   `            PLAYWRITER_PAGE_IDLE_MS (default ${PAGE_IDLE_MS}: a session that sends nothing this long no longer holds its pages)`,
 ].join('\n');
 
@@ -218,65 +217,6 @@ function httpPut(port, urlPath, timeout = 3000) {
     });
     req.end();
   });
-}
-
-function wsMessages(onText, wanted) {
-  let head = Buffer.alloc(0);
-  let body = null;
-  let skip = 0;
-  const readHead = () => {
-    if (head.length < 2) return null;
-    const masked = (head[1] & 0x80) !== 0;
-    let length = head[1] & 0x7f;
-    let offset = 2;
-    if (length === 126) {
-      if (head.length < 4) return null;
-      length = head.readUInt16BE(2);
-      offset = 4;
-    } else if (length === 127) {
-      if (head.length < 10) return null;
-      length = Number(head.readBigUInt64BE(2));
-      offset = 10;
-    }
-    const keyBytes = masked ? 4 : 0;
-    if (head.length < offset + keyBytes) return null;
-    const mask = masked ? Buffer.from(head.subarray(offset, offset + keyBytes)) : null;
-    const wholeText = (head[0] & 0x80) !== 0 && (head[0] & 0x0f) === WS_TEXT_OPCODE;
-    const rest = head.subarray(offset + keyBytes);
-    head = Buffer.alloc(0);
-    if (wholeText && length <= TAP_PAYLOAD_LIMIT && wanted()) body = { length, mask, parts: [], got: 0 };
-    else skip = length;
-    return rest;
-  };
-  const deliver = () => {
-    const payload = Buffer.concat(body.parts);
-    if (body.mask) for (let i = 0; i < payload.length; i++) payload[i] ^= body.mask[i & 3];
-    body = null;
-    onText(payload.toString('utf8'));
-  };
-  return (chunk) => {
-    let data = chunk;
-    while (data.length > 0 || body?.got === body?.length) {
-      if (body) {
-        const take = Math.min(body.length - body.got, data.length);
-        body.parts.push(data.subarray(0, take));
-        body.got += take;
-        data = data.subarray(take);
-        if (body.got === body.length) deliver();
-        continue;
-      }
-      if (skip > 0) {
-        const take = Math.min(skip, data.length);
-        skip -= take;
-        data = data.subarray(take);
-        continue;
-      }
-      head = Buffer.concat([head, data]);
-      const rest = readHead();
-      if (rest === null) return;
-      data = rest;
-    }
-  };
 }
 
 function afterHttpHead(next) {
@@ -899,7 +839,10 @@ function runGate({ gate, debug }) {
   const fromSession = (session, text) => {
     if (!text.includes('"Target.createTarget"') && !text.includes('"Target.attachToTarget"')) return;
     const msg = parseFrame(text);
-    if (msg?.method === 'Target.createTarget') session.creating.add(msg.id);
+    if (msg?.method === 'Target.createTarget') {
+      session.creating.add(msg.id);
+      session.opened = true;
+    }
     if (msg?.method === 'Target.attachToTarget' && typeof msg.params?.targetId === 'string' && pageFree(msg.params.targetId)) owners.set(msg.params.targetId, session);
   };
   const fromBrowser = (session, text) => {
@@ -958,7 +901,7 @@ function runGate({ gate, debug }) {
       lines.push(name.toLowerCase() === 'host' ? `Host: ${HOST}:${debug}` : `${name}: ${req.rawHeaders[i + 1]}`);
     }
     up.write(`${lines.join('\r\n')}\r\n\r\n`);
-    const session = { open: true, lastSent: Date.now(), creating: new Set() };
+    const session = { open: true, lastSent: Date.now(), creating: new Set(), opened: false };
     sessions.add(session);
     const tapSession = guarded(wsMessages((text) => fromSession(session, text), () => true));
     const tapBrowser = guarded(afterHttpHead(wsMessages((text) => fromBrowser(session, text), () => session.creating.size > 0)));
@@ -1115,7 +1058,7 @@ function runGate({ gate, debug }) {
       for (const page of callers) {
         if (!pageSeen.has(page.id)) pageSeen.set(page.id, now);
       }
-      const quiet = ![...sessions].some(sessionActive);
+      const quiet = sessions.size === 0;
       const surplus = newestFirst(callers.filter((page) => pageFree(page.id))).slice(1).filter((page) => quiet || owners.has(page.id));
       for (const page of surplus) await closePage(page, owners.has(page.id) ? 'the session that opened it ended or went idle' : 'no session holds it');
       const remaining = callers.filter((page) => !surplus.includes(page) && originQuiet(page.id));
@@ -1204,7 +1147,8 @@ function runGate({ gate, debug }) {
     const idle = Date.now() - lastActivity;
     if (chromeUp) await closeBlankTabs();
     if (chromeUp) await tidyPages();
-    if (chromeUp && idle >= IDLE_MS && leaseHolders.size === 0) {
+    const busy = leaseHolders.size > 0 || Date.now() < holdUntil || ([...sessions].some((item) => item.opened && item.open) && (await callerPages())?.length !== 0);
+    if (chromeUp && idle >= IDLE_MS && !busy) {
       if (browser?.adopted) {
         chromeUp = false;
         log('released adopted browser without stopping it');
