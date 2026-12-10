@@ -44,7 +44,10 @@
     "one-page": "node test/one-page.cjs",
     "blank-tabs": "node test/blank-tabs.cjs",
     "browser-path": "node test/browser-path.cjs",
-    "stray-check": "node test/stray-check.cjs"
+    "stray-check": "node test/stray-check.cjs",
+    "ws-frames": "node test/ws-frames.cjs",
+    "idle-page": "node test/idle-page.cjs",
+    "session-pages": "node test/session-pages.cjs"
   },
   "engines": {
     "node": ">=22"
