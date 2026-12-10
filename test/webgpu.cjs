@@ -48,7 +48,7 @@ const PROBE = async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const session = mcpSession(PROJ);
+  const session = mcpSession(PROJ, { PLAYWRITER_WEBGPU: '1', PLAYWRITER_CHROMIUM_ARGS: '--enable-unsafe-webgpu --enable-features=Vulkan' });
   try {
     await session.initialize();
     await session.exec(`state.page = await context.newPage(); await state.page.goto('${url}'); return 'open'`);

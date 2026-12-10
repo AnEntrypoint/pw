@@ -14,6 +14,8 @@ process.env.PLAYWRITER_NO_SANDBOX = '1';
 const TOKEN_MARK = `PWP_TEST_TOKEN=${TOKEN}\0`;
 const TEST_TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-test-')));
 process.env.TMPDIR = TEST_TMP;
+process.env.PLAYWRITER_BROWSER_PATH = '/data/cache/bin/chromium';
+delete process.env.PLAYWRITER_CHROMIUM_ARGS;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const GONE_AFTER_PROBES = 3;

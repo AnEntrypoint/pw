@@ -7,7 +7,7 @@ const { WRAPPER, finishTest, releaseBrowsers } = require('./support.cjs');
 const { commandOf } = require('../lib/procs');
 
 const BUDGET_MS = 45000;
-const INSTALLED = ['/opt/google/chrome/chrome', '/usr/lib/chromium/chromium.real'].find((file) => fs.existsSync(file))
+const INSTALLED = ['/data/cache/bin/chromium', '/usr/lib/chromium/chromium.real'].find((file) => fs.existsSync(file))
   ?? (process.env.PATH || '').split(path.delimiter).filter(Boolean).flatMap((dir) => ['chromium', 'chromium-browser', 'google-chrome'].map((name) => path.join(dir, name))).find((file) => fs.existsSync(file));
 
 (async () => {

@@ -9,7 +9,7 @@ const { commandOf, isAlive } = require('../lib/procs');
 const LAUNCHER = process.env.PWP_LAUNCHER || WRAPPER;
 const PROJECTS = [
   { name: 'a', flags: ['--enable-unsafe-webgpu', '--pw-witness-flag=a'] },
-  { name: 'b', flags: ['--use-vulkan=swiftshader', '--pw-witness-flag=b'] },
+  { name: 'b', flags: ['--use-vulkan=native', '--pw-witness-flag=b'] },
 ];
 
 const CONTAINER = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-chromium-args-')));

@@ -7,7 +7,7 @@ const { mcpSession, projectProcs, stopPids, finishTest, WRAPPER } = require('./s
 
 const IDLE_MS = '60000';
 const OPEN = "return 'opened'";
-const CHROME = ['/opt/google/chrome/chrome', '/usr/lib/chromium/chromium.real'].find((candidate) => fs.existsSync(candidate));
+const CHROME = ['/data/cache/bin/chromium', '/usr/lib/chromium/chromium.real'].find((candidate) => fs.existsSync(candidate));
 
 const mkProject = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `pw-stale-${name}-`));
 
