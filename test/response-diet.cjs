@@ -55,7 +55,16 @@ const BROWSER_KEYS = ['pid', 'owner', 'project', 'gatePid', 'debugPort', 'profil
   try {
     await m.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'response-diet', version: '0' } });
     m.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-    await m.call('tools/call', { name: 'execute', arguments: { code: 'return 1 + 1' } });
+    const first = await m.call('tools/call', { name: 'execute', arguments: { code: 'return 1 + 1' } });
+    assert.ok(first.result.content.some((block) => /browser pid \d+/.test(block.text)), 'the first call names the browser it started');
+    const second = await m.call('tools/call', { name: 'execute', arguments: { code: 'return 2 + 2' } });
+    assert.equal(second.result.content.length, 1, 'a call that leaves the browser as it was returns the value only, got ' + second.result.content.length + ' blocks');
+    assert.match(second.result.content[0].text, /\[return value\] 4/, 'the value block is the snippet value');
+    const boom = await m.call('tools/call', { name: 'execute', arguments: { code: "throw new Error('boom-diet')" } });
+    assert.equal(boom.result.isError, true, 'a throwing snippet is an error');
+    assert.ok(boom.result.content.some((block) => /browser pid \d+/.test(block.text)), 'an error reply names the browser');
+    assert.ok(boom.result.content.every((block) => !/browsers:/.test(block.text)), 'no machine-wide list in an execute reply');
+    console.log('response-diet: ok: execute returns the value alone when the browser is as it was, and names it on the first call and on an error');
 
     const listed = await m.call('tools/call', { name: 'browsers', arguments: { action: 'list' } });
     const listText = listed.result.content;

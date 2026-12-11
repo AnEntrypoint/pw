@@ -1307,14 +1307,20 @@ function waitHint(msg) {
   return `this call slept ${slept} ms in waitForTimeout. page.waitForFunction(() => document.body.innerText.includes('text'), null, { timeout: 30000 }) or locator.waitFor() returns as soon as the page is ready, so the call ends early when it is.`;
 }
 
-let lastBrowserLines = null;
-async function feedbackText(gatePort) {
-  const [status, machine] = await Promise.all([httpJson(gatePort, '/__pwp/status?pages=0', 1000), listBrowsers()]);
-  const lines = feedbackLines(status, machine);
-  const browsers = lines.slice(1).join('\n').replace(SCAN_TIME_PATTERN, '');
-  if (browsers === lastBrowserLines) return lines[0];
-  lastBrowserLines = browsers;
-  return lines.join('\n');
+let lastBrowserPid = null;
+function browserFactLine(status) {
+  const { browser: b, gate, debugPort } = status;
+  const head = b.running ? `browser pid ${b.pid}, debug port ${debugPort}` : `browser not running (last pid ${b.pid ?? '-'})`;
+  const extra = [b.adopted ? 'ADOPTED' : null, b.lastStartFailure && !b.running ? `last start failed: ${b.lastStartFailure}` : null].filter(Boolean);
+  return [head, `gate pid ${gate.pid}`, `pages ${status.pages.length}`, ...extra].join(', ');
+}
+async function browserFact(gatePort, failed) {
+  const status = await httpJson(gatePort, '/__pwp/status', 1000);
+  const pid = status?.browser?.running ? status.browser.pid : null;
+  const changed = pid !== lastBrowserPid;
+  lastBrowserPid = pid;
+  if (!failed && !changed && pid !== null) return null;
+  return { type: 'text', text: status ? browserFactLine(status) : `no gate answers on port ${gatePort} for this project` };
 }
 
 async function status(json) {
@@ -1440,7 +1446,8 @@ function proxyMcp(ports, direct) {
   };
   const write = (msg) => queue(() => process.stdout.write(`${JSON.stringify(msg)}\n`));
   const answer = (msg, ticket) => queue(async () => {
-    msg.result.content.push({ type: 'text', text: await feedbackText(ports.gate) });
+    const fact = await browserFact(ports.gate, msg.result.isError === true);
+    if (fact) msg.result.content.push(fact);
     if (ticket.hint) msg.result.content.push({ type: 'text', text: ticket.hint });
     process.stdout.write(`${JSON.stringify(msg)}\n`);
   });
