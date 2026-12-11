@@ -480,7 +480,7 @@ function resolveFromConfig() {
 
 async function resolveBrowser() {
   if (process.platform === 'linux' && !process.env.PLAYWRITER_BROWSER_PATH) {
-    const preferred = LINUX_BROWSERS.find((candidate) => fs.existsSync(candidate));
+    const preferred = LINUX_BROWSERS.find((candidate) => runnableBrowser(candidate));
     if (preferred) process.env.PLAYWRITER_BROWSER_PATH = preferred;
   }
   try {
