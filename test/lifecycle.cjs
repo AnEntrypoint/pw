@@ -200,8 +200,8 @@ const failureReport = (error, gateText, probeText) => [
   assert.equal(await until(chromeUp, 10000), true, 'the debug port answers after the reuse');
   check('same MCP session still has the cookie');
 
-  const listed = JSON.parse((await m.call(5, 'tools/call', { name: 'browsers', arguments: { action: 'list' } })).result.content[0].text);
-  assert.ok(Array.isArray(listed.browsers), 'the browsers list names an array');
+  const listed = (await m.call(5, 'tools/call', { name: 'browsers', arguments: { action: 'list' } })).result.content[0].text;
+  assert.match(listed, /^pid \d+, this project, /m, 'the browsers list names this project browser');
   check('browsers list reports the machine');
 
   const closed = JSON.parse((await m.call(6, 'tools/call', { name: 'browsers', arguments: { action: 'close', target: 'project' } })).result.content[0].text);

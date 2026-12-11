@@ -29,11 +29,11 @@ Ceilings: each shape stays at or under its size here. A change that makes a repl
 |---|---|---|---|---|---|
 | after.execute.value | playwriter_execute, every call | 109 (value only, warm) | text (no nesting) | the snippet's value, nothing else | agents; gm checks still expect the old status block until gm stage 5 |
 | after.execute.browserFact | playwriter_execute, only on the first call that sees a new browser, on an error, or when the browser is not running | 61 | text, one line | browser pid, debug port, gate pid, pages (this project only) | agents |
-| after.browsers.list | playwriter_browsers action list | 199 | 3 (object, array, record) | every browser on the machine (asked for): owner, pid, debugPort, pages; project, gatePid, profile only for other owners | agents; gm browser_scope.cpp (old shape until gm stage 5) |
+| after.browsers.list | playwriter_browsers action list | 594 (one browser, this project; each further browser adds one line) | text (depth 1: one flat line per browser) | every browser on the machine (asked for), one line each: pid, owner, debug port, pages; gate pid when owned; profile for other owners; ADOPTED when adopted | agents; test/lifecycle.cjs; test/response-diet.cjs |
 | after.browsers.close | playwriter_browsers action close | 153 (error case) | 1 | closed and pid, or closed false with pid and reason, or error | test/lifecycle.cjs |
 | after.status.text | playwriter-project status | 345 | text | this project gate header and its pages; --all adds the machine list | humans; test/response-diet.cjs |
 | after.status.json | playwriter-project status --json | 245 | 1 (flat) | gatePid, gatePort, debugPort, browserPid, browserRunning, browserSource, leases, pages as a count; browserAdopted, browserWarning, lastStartFailure only when set | test/orphan.cjs, test/stale.cjs, test/signals.cjs, test/firstpage.cjs |
 
 Removed as unread: the machine-wide status block on every execute and browsers reply, the browsers list in close replies, scanMs, windows, supported (when true), leaseHolders and closeVerb in the CLI JSON, the pageList of other projects, and the page-line dedupe state.
 
-Still open against the spec: browsers.list is depth 3 by design (it is a list of records the caller asked for), not depth 1.
+browsers.list is now depth 1 as text, one line per browser, so every reply in the table is depth 1 except status.json, which is one flat object, and the text status.

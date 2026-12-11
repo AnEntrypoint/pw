@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawn, execFile, execFileSync } = require('node:child_process');
-const { listBrowsers, browserLines, browserRecords } = require('../lib/browsers');
+const { listBrowsers, browserLines, browserListText } = require('../lib/browsers');
 const { signalPid } = require('../lib/signal');
 const { commandOf } = require('../lib/procs');
 const { wsMessages } = require('../lib/ws-frames');
@@ -1432,7 +1432,7 @@ async function runBrowsers(args, port) {
   const { action, target } = args;
   if (action === 'list') {
     const found = await listBrowsers();
-    return { ok: true, body: { browsers: browserRecords(found, PROJECT), ...(found.supported ? {} : { error: found.error }) } };
+    return { ok: true, text: browserListText(found, PROJECT) };
   }
   if (action !== 'close') return { ok: false, body: { error: 'action must be "list" or "close"' } };
   const pid = /^pid:(\d+)$/.exec(target ?? '')?.[1];
@@ -1469,8 +1469,8 @@ function proxyMcp(ports, direct) {
     process.stdout.write(`${JSON.stringify(msg)}\n`);
   });
   const answerBrowsers = (msg) => queue(async () => {
-    const { ok, body } = await runBrowsers(msg.params.arguments ?? {}, ports.gate).catch((error) => ({ ok: false, body: { error: error.message } }));
-    write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(body) }], isError: !ok } });
+    const { ok, text, body } = await runBrowsers(msg.params.arguments ?? {}, ports.gate).catch((error) => ({ ok: false, body: { error: error.message } }));
+    write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: text ?? JSON.stringify(body) }], isError: !ok } });
   });
   const takePending = (id) => {
     const key = JSON.stringify(id);

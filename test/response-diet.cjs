@@ -70,15 +70,14 @@ const BROWSER_KEYS = ['pid', 'owner', 'project', 'gatePid', 'debugPort', 'profil
     const listed = await m.call('tools/call', { name: 'browsers', arguments: { action: 'list' } });
     const listText = listed.result.content;
     assert.equal(listText.length, 1, 'browsers list: one content block, no status block: ' + listText.length);
-    const body = JSON.parse(listText[0].text);
-    assert.ok(depth(body) <= 3, 'browsers list body is at most depth 3 (object, array, record), got ' + depth(body));
-    assert.deepEqual(Object.keys(body).filter((key) => key !== 'browsers'), [], 'browsers list has no field beside browsers while the browsers are scanned: ' + Object.keys(body));
-    assert.ok(Array.isArray(body.browsers), 'browsers list body names an array of browsers');
-    const mine = body.browsers.find((browser) => browser.owner === 'this project');
-    assert.ok(mine, 'browsers list names this project browser: ' + JSON.stringify(body).slice(0, 300));
-    for (const key of Object.keys(mine)) assert.ok(BROWSER_KEYS.includes(key), 'browser record field ' + key + ' is one a caller reads');
-    assert.ok(listText[0].text.length < 1200, 'browsers list reply stays under 1200 bytes: ' + listText[0].text.length);
-    console.log('response-diet: ok: browsers list is one block of depth ' + depth(body) + ', ' + listText[0].text.length + ' bytes');
+    assert.equal(listText[0].type, 'text', 'browsers list is text');
+    const listLines = listText[0].text.split('\n');
+    assert.ok(listLines.every((line) => !/^\s/.test(line) && !/[{}\[\]"]/.test(line)), 'browsers list is depth 1: one flat line per browser, no JSON, no indent: ' + listText[0].text.slice(0, 300));
+    const mine = listLines.find((line) => /^pid \d+, this project, /.test(line));
+    assert.ok(mine, 'browsers list names this project browser on one line: ' + listText[0].text.slice(0, 300));
+    assert.ok(/debug port \d+, pages \d+, gate pid \d+$/.test(mine), 'this project line names the debug port, page count and gate: ' + mine);
+    assert.ok(mine.length < 200, 'this project line stays under 200 bytes: ' + mine.length);
+    console.log('response-diet: ok: browsers list is one flat text block, ' + listText[0].text.length + ' bytes: ' + mine);
 
     const statusText = spawnSync(process.execPath, [BIN, 'status'], { cwd: proj, env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' }, encoding: 'utf8', timeout: 60000 });
     assert.equal(statusText.status, 0, statusText.stderr);
