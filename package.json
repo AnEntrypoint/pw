@@ -49,7 +49,8 @@
     "stray-check": "node test/stray-check.cjs",
     "ws-frames": "node test/ws-frames.cjs",
     "idle-page": "node test/idle-page.cjs",
-    "session-pages": "node test/session-pages.cjs"
+    "session-pages": "node test/session-pages.cjs",
+    "response-diet": "node test/response-diet.cjs"
   },
   "engines": {
     "node": ">=22"
