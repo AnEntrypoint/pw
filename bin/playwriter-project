@@ -455,7 +455,16 @@ function liveProfileOwner() {
     return null;
   }
   const pid = Number(/-(\d+)$/.exec(lock)?.[1]) || null;
-  return pid !== null && pidAlive(pid) ? pid : null;
+  if (pid === null) return null;
+  if (browserOnProfile(pid)) return pid;
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) fs.rmSync(path.join(PROFILE, name), { force: true });
+  return null;
+}
+
+function browserOnProfile(pid) {
+  if (!pidAlive(pid)) return false;
+  if (process.platform !== 'linux') return true;
+  return (readRaw(`/proc/${pid}/cmdline`) ?? '').split('\0').includes(`--user-data-dir=${PROFILE}`);
 }
 
 function resolveFromConfig() {

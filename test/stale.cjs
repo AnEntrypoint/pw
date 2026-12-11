@@ -83,8 +83,27 @@ async function held() {
   }
 }
 
-const MODES = { kept, held };
-const DEFAULT_MODES = ['kept', 'held'];
+async function reused() {
+  assert.ok(CHROME, 'a Chrome or Chromium binary is installed');
+  const proj = mkProject('reused');
+  const profile = path.join(proj, 'profile');
+  fs.mkdirSync(profile);
+  fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(profile, 'SingletonLock'));
+  try {
+    const began = Date.now();
+    const result = start(proj, { PLAYWRITER_PROFILE_DIR: profile });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /held by live pid/, 'a lock naming a live pid that is not this profile\'s browser is stale');
+    assert.match(result.stderr, /browser ready/);
+    console.log(`ok: a lock naming live pid ${process.pid}, which is not a browser on the profile, is stale; the browser started in ${Date.now() - began} ms`);
+  } finally {
+    await stopPids(projectProcs(proj).map((row) => row.pid));
+    fs.rmSync(proj, { recursive: true, force: true });
+  }
+}
+
+const MODES = { kept, held, reused };
+const DEFAULT_MODES = ['kept', 'held', 'reused'];
 
 (async () => {
   const requested = process.argv[2];

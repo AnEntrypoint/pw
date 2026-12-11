@@ -20,6 +20,7 @@
     "phase-b": "node test/phase-b.cjs",
     "stale-kept": "node test/stale.cjs kept",
     "stale-held": "node test/stale.cjs held",
+    "stale-reused": "node test/stale.cjs reused",
     "start-refusal": "node test/start.cjs",
     "signal": "node test/signal.cjs",
     "callprobe": "node test/callprobe.cjs",
