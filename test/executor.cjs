@@ -58,6 +58,7 @@ const listenerPid = (port) => {
 
 async function direct() {
   const { PlaywrightExecutor } = await import(dist('executor.js'));
+  if (process.env.PLAYWRITER_BROWSER_PATH && !fs.existsSync(process.env.PLAYWRITER_BROWSER_PATH)) delete process.env.PLAYWRITER_BROWSER_PATH;
   const { resolveBrowserExecutablePath } = await import(dist('browser-config.js'));
   const port = await freePort();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-executor-direct-'));

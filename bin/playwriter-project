@@ -174,13 +174,20 @@ const gateFailureSince = (from) => {
   const line = text.split('\n').find((item) => item.includes(marker));
   return line ? line.slice(line.indexOf(marker) + marker.length) : null;
 };
+const runnableBrowser = (file) => {
+  if (!file || !fs.existsSync(file)) return false;
+  let real = file;
+  try { real = fs.realpathSync(file); } catch {}
+  if (/\/snap\/|\/usr\/bin\/snap$|google-chrome|\/opt\/google\/chrome/.test(real) || /\/snap\/|google-chrome|\/opt\/google\/chrome/.test(file)) return false;
+  return true;
+};
 const browserBinary = () => {
-  const named = process.env.PLAYWRITER_BROWSER_PATH || LINUX_BROWSERS.find((candidate) => fs.existsSync(candidate));
+  const named = process.env.PLAYWRITER_BROWSER_PATH || LINUX_BROWSERS.find((candidate) => runnableBrowser(candidate));
   if (named) return named;
   for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
     for (const name of ['chromium', 'chromium-browser', 'google-chrome']) {
       const file = path.join(dir, name);
-      if (fs.existsSync(file)) return file;
+      if (runnableBrowser(file)) return file;
     }
   }
   return '';
