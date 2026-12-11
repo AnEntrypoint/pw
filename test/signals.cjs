@@ -10,12 +10,12 @@ const OPEN = "state.signal = await context.newPage(); await state.signal.goto('d
 const AGAIN = "return 'again'";
 const SIGNALS = ['SIGTERM', 'SIGHUP'];
 
-const gateStatus = (proj) => JSON.parse(execFileSync(process.execPath, [WRAPPER, 'status', '--json'], {
+const gateStatus = (proj) => ({ pid: JSON.parse(execFileSync(process.execPath, [WRAPPER, 'status', '--json'], {
   cwd: proj,
   env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' },
   encoding: 'utf8',
   timeout: 20000,
-})).gate;
+})).gatePid });
 const gateGone = (pid) => !processTable().some((row) => row.pid === pid && row.state !== 'Z');
 
 async function waitFor(check, ms) {

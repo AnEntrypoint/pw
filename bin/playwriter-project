@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawn, execFile, execFileSync } = require('node:child_process');
-const { listBrowsers, browserLines, browserRecords, browserReport } = require('../lib/browsers');
+const { listBrowsers, browserLines, browserRecords } = require('../lib/browsers');
 const { signalPid } = require('../lib/signal');
 const { commandOf } = require('../lib/procs');
 const { wsMessages } = require('../lib/ws-frames');
@@ -142,10 +142,10 @@ const BROWSER_FINGERPRINT = path.join(STATE, 'browser.fingerprint');
 const WEBGPU_LABS = ['enable-unsafe-webgpu', 'enable-vulkan@1', 'enable-webgpu-developer-features'];
 
 const USAGE = [
-  'usage: playwriter-project [start | status [--json] | session [flags] | help | playwriter-args...]',
-  '  (no args)  playwriter MCP server bound to this project browser (use in .mcp.json); each tool result ends with a status block',
+  'usage: playwriter-project [start | status [--json] [--all] | session [flags] | help | playwriter-args...]',
+  '  (no args)  playwriter MCP server bound to this project browser (use in .mcp.json); an execute reply is the snippet value, plus one browser line when the browser is new, stopped, or the call failed',
   '  start      open this project browser and check it answers; it stays up while a session holds a lease or a connection, or for the idle time',
-  '  status     show the gate, every Chromium browser on this machine, and the pages of this project; --json prints JSON',
+  '  status     show this project gate, browser and pages; --all adds every Chromium on this machine; --json prints a flat JSON object',
   '  session    create a CLI session bound to this project browser',
   '  <args>     run `playwriter <args>` bound to this project browser',
   'install:    npx -y add-mcp "npx -y github:AnEntrypoint/pw" -n playwriter --all -g -y',
@@ -1289,11 +1289,6 @@ function gateHeader(status) {
   return `playwriter-project ${status.project}: gate pid ${gate.pid} port ${gate.port}, debug port ${debugPort}, browser ${b.running ? 'running' : 'stopped'} pid ${b.pid ?? '-'} (${b.source ?? 'none'})${adopted}, leases ${leases}${failed}`;
 }
 
-function feedbackLines(status, machine) {
-  const header = status ? gateHeader(status) : 'playwriter-project: no gate status: the gate is not running or not reachable';
-  return [header, ...browserLines(machine, PROJECT)];
-}
-
 const SCAN_TIME_PATTERN = / \(scan \d+ ms\)/;
 const WAIT_HINT_MS = 5000;
 let waitHinted = false;
@@ -1323,15 +1318,37 @@ async function browserFact(gatePort, failed) {
   return { type: 'text', text: status ? browserFactLine(status) : `no gate answers on port ${gatePort} for this project` };
 }
 
-async function status(json) {
+function statusFields(body) {
+  if (!body) return { project: PROJECT, gatePid: null };
+  const { browser: b, gate, debugPort, leases, pages } = body;
+  return {
+    project: PROJECT,
+    gatePid: gate.pid,
+    gatePort: gate.port,
+    debugPort,
+    browserPid: b.pid,
+    browserRunning: b.running,
+    browserSource: b.source,
+    ...(b.adopted ? { browserAdopted: true } : {}),
+    ...(b.warning ? { browserWarning: b.warning } : {}),
+    ...(b.lastStartFailure ? { lastStartFailure: b.lastStartFailure } : {}),
+    leases,
+    pages: pages.length,
+  };
+}
+
+async function status(json, all) {
   const { gate: port } = readPorts();
   const ping = port ? await httpJson(port, '/__pwp/ping', 2000) : null;
   if (ping && ping.project !== PROJECT) throw new Error(`port ${port} is the gate for ${ping.project}, not ${PROJECT}`);
   const body = ping ? await httpJson(port, '/__pwp/status', 3000) : null;
   if (ping && !body) throw new Error(`gate on port ${port} predates status; run again after it exits`);
-  const machine = await listBrowsers({ fresh: true });
-  if (json) return console.log(JSON.stringify({ ...(body ?? { project: PROJECT, gate: null }), browsers: browserReport(machine, PROJECT) }, null, 2));
-  const lines = body ? feedbackLines(body, machine) : [`playwriter-project: no gate running for ${PROJECT}`, ...browserLines(machine, PROJECT)];
+  const machine = all ? await listBrowsers({ fresh: true }) : null;
+  if (json) return console.log(JSON.stringify({ ...statusFields(body), ...(machine ? { browsers: browserRecords(machine, PROJECT) } : {}) }));
+  const lines = body
+    ? [gateHeader(body), ...body.pages.map((page) => `  page ${page.id} ${page.url} "${String(page.title).replace(/\s+/g, ' ')}"`)]
+    : [`playwriter-project: no gate running for ${PROJECT}`];
+  if (machine) lines.push(...browserLines(machine, PROJECT));
   console.log(lines.join('\n'));
 }
 
@@ -1620,7 +1637,7 @@ async function fingerprintNote() {
 async function main(argv) {
   if (argv[0] === '--gate') return runGate(await loadPorts());
   if (argv[0] === 'help' || argv[0] === '--help') return console.log(USAGE);
-  if (argv[0] === 'status') return status(argv.includes('--json'));
+  if (argv[0] === 'status') return status(argv.includes('--json'), argv.includes('--all'));
 
   chromiumArgs();
   const ports = await loadPorts();

@@ -16,7 +16,7 @@ Each agent gets an MCP entry named `playwriter`. Listing tools starts nothing; t
 
 The project is the first of these that applies: `PLAYWRITER_PROJECT_DIR`; the nearest folder that holds `.playwriter`, searched upwards from the current directory; the nearest folder that holds `.git`; the current directory. A command run from a subdirectory therefore uses the same gate and profile as one run from the root. A gate that answers for another project is refused, and never adopted.
 
-Each MCP tool result ends with a status block. Its first line is this project's gate. Then comes one line for every Chromium browser open on the machine, and the pages of this project's browser sit under its line. `playwriter-project status` prints the same block, and `status --json` prints JSON with a `browsers` list. Status does not start the browser and does not count as traffic for the idle timer.
+An execute reply is the snippet's value. It adds one line about this project's browser (pid, debug port, gate pid, pages) only when the browser is new or stopped, or when the call failed. `playwriter-project status` prints this project's gate, browser and pages; `status --all` also lists every Chromium on the machine; `status --json` prints one flat JSON object (gatePid, gatePort, debugPort, browserPid, browserRunning, browserSource, leases, and pages as a count). Status does not start the browser and does not count as traffic for the idle timer.
 
 The gate records the pid of each browser it starts in `.playwriter/browser.pid`. A browser that answers on the project's debug port but has another pid is reported as `adopted: true` with a warning, and the gate logs the same warning. The gate does not stop an adopted browser. The pid check runs on Linux and macOS only; where the listener's pid cannot be read, the browser counts as adopted and is never stopped. A browser counts as gone after three failed probes in a row. While its profile's `SingletonLock` names a live browser, the gate does not start another one on that profile.
 
@@ -52,7 +52,7 @@ Each MCP session lists a `browsers` tool next to `execute` and `reset`. It takes
 - `action: "close"` with `target: "project"` closes this project's browser through its gate, the same way the idle stop does. It is refused while another lease is held, unless `force` is true. The refusal lists the lease pids. The calling session's own lease does not count. An adopted browser is refused.
 - `action: "close"` with `target: "pid:<n>"` closes a browser only when its pid is the one this project's gate started, the pid in `.playwriter/browser.pid`. Any other pid is refused, and the refusal names its owner: another project's gate with its path, a default or other browser, or an adopted browser. The lease rule applies here too.
 
-The reply is JSON: the action, the target, what was closed, what was refused and why, and the browser list after the close. The status block after the reply shows the same new state. The tool never closes a page. Closing a browser ends its tabs.
+The reply is JSON: `closed` true with the `pid`, or `closed` false with the `pid` and a `reason`. The tool never closes a page. Closing a browser ends its tabs.
 
 A gate that runs code from before the browsers tool does not report `closeVerb` in its status, so `browsers close` is refused on it until it goes idle and exits.
 

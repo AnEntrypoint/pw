@@ -39,17 +39,17 @@ async function kept() {
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stderr, /browser ready/);
     const before = gateStatus(proj);
-    assert.ok(before.gate && before.gate.pid, 'a gate answers after the first start');
-    assert.ok(before.browser && before.browser.pid, 'a browser runs after the first start');
+    assert.ok(before.gatePid, 'a gate answers after the first start');
+    assert.ok(before.browserPid, 'a browser runs after the first start');
     assert.equal(before.leases, 0, 'the first start leaves no lease');
     const second = start(proj, { PLAYWRITER_BROWSER_PATH: alt.link });
     assert.equal(second.status, 0, second.stderr);
     assert.match(second.stderr, /the browser was started as .*, this caller computes .*; the running gate and browser are kept/, 'the start prints the note that the gate and browser are kept');
     assert.match(second.stderr, /browser ready/);
     const after = gateStatus(proj);
-    assert.equal(after.gate.pid, before.gate.pid, 'a different fingerprint keeps the gate');
-    assert.equal(after.browser.pid, before.browser.pid, 'a different fingerprint keeps the browser');
-    console.log(`ok: a different fingerprint and no lease keeps gate ${before.gate.pid} and browser ${before.browser.pid}, and the note prints`);
+    assert.equal(after.gatePid, before.gatePid, 'a different fingerprint keeps the gate');
+    assert.equal(after.browserPid, before.browserPid, 'a different fingerprint keeps the browser');
+    console.log(`ok: a different fingerprint and no lease keeps gate ${before.gatePid} and browser ${before.browserPid}, and the note prints`);
   } finally {
     await stopPids(projectProcs(proj).map((row) => row.pid));
     fs.rmSync(proj, { recursive: true, force: true });
@@ -72,9 +72,9 @@ async function held() {
     assert.match(second.stderr, /the browser was started as .*, this caller computes .*; the running gate and browser are kept/, 'the start prints the note that the gate and browser are kept');
     assert.match(second.stderr, /browser ready/);
     const after = gateStatus(proj);
-    assert.equal(after.gate.pid, before.gate.pid, 'the leased gate is kept');
-    assert.equal(after.browser.pid, before.browser.pid, 'the leased browser is kept');
-    console.log(`ok: a leased gate ${before.gate.pid} and browser ${before.browser.pid} are kept, and the note prints`);
+    assert.equal(after.gatePid, before.gatePid, 'the leased gate is kept');
+    assert.equal(after.browserPid, before.browserPid, 'the leased browser is kept');
+    console.log(`ok: a leased gate ${before.gatePid} and browser ${before.browserPid} are kept, and the note prints`);
   } finally {
     await launcher.end(5000);
     await stopPids(projectProcs(proj).map((row) => row.pid));

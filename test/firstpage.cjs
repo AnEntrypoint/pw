@@ -33,7 +33,7 @@ async function firstPageSurvivesGateKill() {
   try {
     await launcher.initialize();
     console.log('opened: ' + (await launcher.exec(OPEN)));
-    const gate = gateStatus(proj).gate;
+    const gate = { pid: gateStatus(proj).gatePid, port: gateStatus(proj).gatePort };
     assert.ok(gate && gate.pid, 'a gate runs after the first call');
     console.log('gate pid ' + gate.pid + ' port ' + gate.port);
     process.kill(gate.pid, 'SIGKILL');

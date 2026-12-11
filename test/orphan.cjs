@@ -34,7 +34,7 @@ async function scenario(name, dropPidFile) {
     await launcher.initialize();
     await launcher.exec(OPEN);
     const status = statusOf(proj);
-    const gate = status.gate;
+    const gate = { pid: status.gatePid };
     debug = status.debugPort;
     assert.ok(gate && gate.pid, name + ': a gate runs after the first call');
     counts.started = count(proj);
@@ -44,7 +44,7 @@ async function scenario(name, dropPidFile) {
     if (dropPidFile) fs.rmSync(path.join(proj, '.playwriter', 'browser.pid'), { force: true });
     await launcher.exec(RESTART);
     counts.afterRestart = count(proj);
-    adopted = statusOf(proj).browser.adopted;
+    adopted = statusOf(proj).browserAdopted === true;
     assert.equal(adopted, false, name + ': the restarted gate owns the browser it adopted');
     await launcher.end(3000);
     counts.afterExit = await settle(proj, 40000);

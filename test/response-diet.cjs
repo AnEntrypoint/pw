@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { finishTest } = require('./support.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -40,6 +40,7 @@ const mcp = (proj) => {
   return { child, call };
 };
 
+const STATUS_KEYS = ['project', 'gatePid', 'gatePort', 'debugPort', 'browserPid', 'browserRunning', 'browserSource', 'browserAdopted', 'browserWarning', 'lastStartFailure', 'leases', 'pages'];
 const BROWSER_KEYS = ['pid', 'owner', 'project', 'gatePid', 'debugPort', 'profile', 'adopted', 'pages'];
 
 (async () => {
@@ -78,6 +79,20 @@ const BROWSER_KEYS = ['pid', 'owner', 'project', 'gatePid', 'debugPort', 'profil
     for (const key of Object.keys(mine)) assert.ok(BROWSER_KEYS.includes(key), 'browser record field ' + key + ' is one a caller reads');
     assert.ok(listText[0].text.length < 1200, 'browsers list reply stays under 1200 bytes: ' + listText[0].text.length);
     console.log('response-diet: ok: browsers list is one block of depth ' + depth(body) + ', ' + listText[0].text.length + ' bytes');
+
+    const statusText = spawnSync(process.execPath, [BIN, 'status'], { cwd: proj, env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' }, encoding: 'utf8', timeout: 60000 });
+    assert.equal(statusText.status, 0, statusText.stderr);
+    assert.ok(!/^browsers:/m.test(statusText.stdout), 'status prints no machine-wide list unless asked with --all');
+    assert.match(statusText.stdout, /gate pid \d+/, 'status names this project gate');
+    assert.ok(statusText.stdout.length < 900, 'status text stays under 900 bytes: ' + statusText.stdout.length);
+    const statusAll = spawnSync(process.execPath, [BIN, 'status', '--all'], { cwd: proj, env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' }, encoding: 'utf8', timeout: 60000 });
+    assert.match(statusAll.stdout, /^browsers: /m, 'status --all adds the machine list');
+    const statusJson = JSON.parse(spawnSync(process.execPath, [BIN, 'status', '--json'], { cwd: proj, env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' }, encoding: 'utf8', timeout: 60000 }).stdout);
+    assert.equal(depth(statusJson), 1, 'status --json is one flat object, got depth ' + depth(statusJson));
+    assert.ok(Object.keys(statusJson).every((key) => STATUS_KEYS.includes(key)), 'status --json names only fields a caller reads: ' + Object.keys(statusJson));
+    assert.equal(statusJson.browserRunning, true, 'status --json reports this project browser running');
+    assert.ok(!('browsers' in statusJson), 'status --json has no machine list without --all');
+    console.log('response-diet: ok: status is this project only, --all adds the machine list, --json is one flat object of ' + Object.keys(statusJson).length + ' fields');
 
     const refused = await m.call('tools/call', { name: 'browsers', arguments: { action: 'close', target: 'nope' } });
     assert.equal(refused.result.isError, true, 'a bad close target is an error');
