@@ -1,6 +1,6 @@
 # pw reply shapes: inventory
 
-Stage 2 of specs/response-diet.md (hyperagent). Measured on 2026-12-11 from real calls through the launcher's MCP server (no-arg mode) and its CLI, in a fresh project with one browser of this project open and no other browser on the machine. Sizes are bytes of the whole JSON-RPC reply or CLI stdout. Depth counts object nesting: a flat object is 1, an array of flat records is 2.
+Stage 2 of specs/response-diet.md (hyperagent). Measured on 2026-12-11 from real calls through the launcher's MCP server (no-arg mode) and its CLI, in a fresh project with one browser of this project open and no other browser on the machine. Sizes are bytes of the whole JSON-RPC reply or CLI stdout. Depth counts object and array levels: a flat object is 1, an object holding an array of flat records is 3.
 
 | shape id | transport | size now (bytes) | depth now | what is in it | readers |
 |---|---|---|---|---|---|

@@ -1,9 +1,46 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { finishTest } = require('./support.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
+const BIN = path.join(ROOT, 'bin', 'playwriter-project');
 const SHAPES = ['execute.value', 'execute.status', 'execute.reply', 'browsers.list', 'browsers.list.status', 'browsers.close', 'status.text', 'status.json', 'tools.list'];
+
+const depth = (value) => (value && typeof value === 'object' ? 1 + Math.max(0, ...Object.values(value).map(depth)) : 0);
+
+const mcp = (proj) => {
+  const child = spawn(process.execPath, [BIN], { cwd: proj, env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '';
+  let nid = 1;
+  const waiting = new Map();
+  child.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let at;
+    while ((at = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, at);
+      buf = buf.slice(at + 1);
+      let msg;
+      try { msg = JSON.parse(line); } catch { continue; }
+      if (msg.id !== undefined && waiting.has(msg.id)) {
+        waiting.get(msg.id)(msg);
+        waiting.delete(msg.id);
+      }
+    }
+  });
+  child.stderr.on('data', () => {});
+  const call = (method, params) => new Promise((resolve, reject) => {
+    const id = nid++;
+    const timer = setTimeout(() => reject(new Error(method + ' timed out')), 180000);
+    waiting.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  return { child, call };
+};
+
+const BROWSER_KEYS = ['pid', 'owner', 'project', 'gatePid', 'debugPort', 'profile', 'adopted', 'pages'];
 
 (async () => {
   const table = fs.readFileSync(path.join(ROOT, 'docs', 'RESPONSE_SHAPES.md'), 'utf8');
@@ -11,8 +48,47 @@ const SHAPES = ['execute.value', 'execute.status', 'execute.reply', 'browsers.li
     assert.ok(table.split('\n').some((row) => row.startsWith(`| ${shape} |`)), `docs/RESPONSE_SHAPES.md has a row for ${shape}`);
   }
   console.log(`ok: the inventory has a row for each of ${SHAPES.length} reply shapes`);
+
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-response-diet-'));
+  fs.mkdirSync(path.join(proj, '.git'));
+  const m = mcp(proj);
+  try {
+    await m.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'response-diet', version: '0' } });
+    m.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    await m.call('tools/call', { name: 'execute', arguments: { code: 'return 1 + 1' } });
+
+    const listed = await m.call('tools/call', { name: 'browsers', arguments: { action: 'list' } });
+    const listText = listed.result.content;
+    assert.equal(listText.length, 1, 'browsers list: one content block, no status block: ' + listText.length);
+    const body = JSON.parse(listText[0].text);
+    assert.ok(depth(body) <= 3, 'browsers list body is at most depth 3 (object, array, record), got ' + depth(body));
+    assert.deepEqual(Object.keys(body).filter((key) => key !== 'browsers'), [], 'browsers list has no field beside browsers while the browsers are scanned: ' + Object.keys(body));
+    assert.ok(Array.isArray(body.browsers), 'browsers list body names an array of browsers');
+    const mine = body.browsers.find((browser) => browser.owner === 'this project');
+    assert.ok(mine, 'browsers list names this project browser: ' + JSON.stringify(body).slice(0, 300));
+    for (const key of Object.keys(mine)) assert.ok(BROWSER_KEYS.includes(key), 'browser record field ' + key + ' is one a caller reads');
+    assert.ok(listText[0].text.length < 1200, 'browsers list reply stays under 1200 bytes: ' + listText[0].text.length);
+    console.log('response-diet: ok: browsers list is one block of depth ' + depth(body) + ', ' + listText[0].text.length + ' bytes');
+
+    const refused = await m.call('tools/call', { name: 'browsers', arguments: { action: 'close', target: 'nope' } });
+    assert.equal(refused.result.isError, true, 'a bad close target is an error');
+    assert.equal(refused.result.content.length, 1, 'a bad close target has one block');
+    assert.deepEqual(Object.keys(JSON.parse(refused.result.content[0].text)), ['error'], 'a bad close target replies with error only');
+
+    const closed = await m.call('tools/call', { name: 'browsers', arguments: { action: 'close', target: 'project' } });
+    const closedBody = JSON.parse(closed.result.content[0].text);
+    assert.equal(closed.result.content.length, 1, 'a close has one block');
+    assert.equal(closedBody.closed, true, 'closing this project browser reports closed');
+    assert.ok(Object.keys(closedBody).every((key) => ['closed', 'pid', 'reason'].includes(key)), 'a close reply names only closed, pid and reason: ' + Object.keys(closedBody));
+    console.log('response-diet: ok: a close reply is ' + JSON.stringify(closedBody));
+  } finally {
+    m.child.kill('SIGTERM');
+  }
+  await finishTest('response-diet', { graceMs: 40000 });
+  fs.rmSync(proj, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
   console.log('response-diet: all checks passed');
-})().catch((error) => {
+})().catch(async (error) => {
   console.error(`response-diet: FAILED: ${error.message}`);
+  await finishTest('response-diet').catch(() => {});
   process.exitCode = 1;
 });

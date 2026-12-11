@@ -201,11 +201,11 @@ const failureReport = (error, gateText, probeText) => [
   check('same MCP session still has the cookie');
 
   const listed = JSON.parse((await m.call(5, 'tools/call', { name: 'browsers', arguments: { action: 'list' } })).result.content[0].text);
-  assert.equal(listed.browsers.supported, true);
+  assert.ok(Array.isArray(listed.browsers), 'the browsers list names an array');
   check('browsers list reports the machine');
 
   const closed = JSON.parse((await m.call(6, 'tools/call', { name: 'browsers', arguments: { action: 'close', target: 'project' } })).result.content[0].text);
-  assert.equal(closed.closed.length, 1);
+  assert.equal(closed.closed, true);
   assert.equal(await until(() => confirmedGone(chromeUp), 10000), true, 'the debug port stops answering after the close');
   check('browsers close stops the project browser when no other lease is held');
 

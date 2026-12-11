@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawn, execFile, execFileSync } = require('node:child_process');
-const { listBrowsers, browserLines, browserReport } = require('../lib/browsers');
+const { listBrowsers, browserLines, browserRecords, browserReport } = require('../lib/browsers');
 const { signalPid } = require('../lib/signal');
 const { commandOf } = require('../lib/procs');
 const { wsMessages } = require('../lib/ws-frames');
@@ -1407,7 +1407,10 @@ async function settle(pids) {
 
 async function runBrowsers(args, port) {
   const { action, target } = args;
-  if (action === 'list') return { ok: true, body: { action, browsers: browserReport(await listBrowsers(), PROJECT) } };
+  if (action === 'list') {
+    const found = await listBrowsers();
+    return { ok: true, body: { browsers: browserRecords(found, PROJECT), ...(found.supported ? {} : { error: found.error }) } };
+  }
   if (action !== 'close') return { ok: false, body: { error: 'action must be "list" or "close"' } };
   const pid = /^pid:(\d+)$/.exec(target ?? '')?.[1];
   if (target !== 'project' && pid === undefined) return { ok: false, body: { error: 'target must be "project" or "pid:<n>"' } };
@@ -1416,18 +1419,8 @@ async function runBrowsers(args, port) {
     ? await closeGate(port, { force })
     : await closePid(Number(pid), force, port, await listBrowsers({ fresh: true }));
   const { closed, ...detail } = outcome;
-  const after = await settle(closed && detail.pid ? [detail.pid] : []);
-  return {
-    ok: true,
-    body: {
-      action,
-      target,
-      force,
-      closed: closed ? [{ target, ...detail }] : [],
-      refused: closed ? [] : [{ target, ...detail }],
-      browsers: browserReport(after, PROJECT),
-    },
-  };
+  await settle(closed && detail.pid ? [detail.pid] : []);
+  return { ok: true, body: closed ? { closed: true, pid: detail.pid } : { closed: false, pid: detail.pid ?? null, reason: detail.reason } };
 }
 
 function proxyMcp(ports, direct) {
@@ -1453,8 +1446,7 @@ function proxyMcp(ports, direct) {
   });
   const answerBrowsers = (msg) => queue(async () => {
     const { ok, body } = await runBrowsers(msg.params.arguments ?? {}, ports.gate).catch((error) => ({ ok: false, body: { error: error.message } }));
-    const content = [{ type: 'text', text: JSON.stringify(body, null, 2) }, { type: 'text', text: await feedbackText(ports.gate) }];
-    write({ jsonrpc: '2.0', id: msg.id, result: { content, isError: !ok } });
+    write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: JSON.stringify(body) }], isError: !ok } });
   });
   const takePending = (id) => {
     const key = JSON.stringify(id);
