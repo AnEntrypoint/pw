@@ -60,7 +60,7 @@ const CHILD_EXIT_MS = 1500;
 const START_DEADLINE_MS = 60000;
 const HOP_BY_HOP = ['connection', 'keep-alive', 'transfer-encoding', 'content-length'];
 const INIT_ID = 'pwp-init';
-const MCP_TOOLS = require('../lib/mcp-tools.json');
+const MCP_TOOLS = require('../lib/mcp-tools.cjs').loadMcpTools();
 
 function findUp(start, names) {
   for (let dir = start; ; dir = path.dirname(dir)) {

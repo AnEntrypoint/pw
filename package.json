@@ -10,6 +10,7 @@
     "postinstall": "patch-package --error-on-fail",
     "test": "node test/run.cjs",
     "witness": "node test/memory.cjs",
+    "mcp-tools": "node scripts/mcp-tools.cjs",
     "f1": "node test/firstpage.cjs",
     "webgpu": "node test/webgpu.cjs",
     "orphan": "node test/orphan.cjs",
