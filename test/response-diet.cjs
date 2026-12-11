@@ -7,7 +7,7 @@ const { finishTest } = require('./support.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'playwriter-project');
-const SHAPES = ['execute.value', 'execute.status', 'execute.reply', 'browsers.list', 'browsers.list.status', 'browsers.close', 'status.text', 'status.json', 'tools.list'];
+const SHAPES = ['execute.value', 'execute.status', 'execute.reply', 'browsers.list', 'browsers.list.status', 'browsers.close', 'status.text', 'status.json', 'tools.list', 'after.execute.value', 'after.execute.browserFact', 'after.browsers.list', 'after.browsers.close', 'after.status.text', 'after.status.json'];
 
 const depth = (value) => (value && typeof value === 'object' ? 1 + Math.max(0, ...Object.values(value).map(depth)) : 0);
 
