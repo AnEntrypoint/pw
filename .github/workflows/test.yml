@@ -19,13 +19,17 @@ jobs:
       matrix:
         include:
           - shard: 1
-            tests: lifecycle.cjs one-page.cjs stale.cjs chromium-args.cjs response-diet.cjs tools.cjs patch.cjs fallback.cjs callprobe.cjs
+            tests: blank-tabs.cjs callprobe.cjs start.cjs teardown-hold.cjs
           - shard: 2
-            tests: inflight-lease.cjs idle-page.cjs start.cjs signals.cjs ready.cjs signal.cjs close-noop.cjs platform-listing.cjs live-browser.cjs overlay-fail-fast.cjs overlay-reads.cjs start-hold.cjs
+            tests: inflight-lease.cjs clientless-exit.cjs signals.cjs negative-control.cjs browser-path.cjs platform-listing.cjs ws-frames.cjs
           - shard: 3
-            tests: session-pages.cjs blank-tabs.cjs executor.cjs close-refusals.cjs teardown-hold.cjs negative-control.cjs
+            tests: leases.cjs overlay-fail-fast.cjs stale.cjs chromium-args.cjs response-diet.cjs stray-check.cjs
           - shard: 4
-            tests: ws-frames.cjs chromium-args-red.cjs last-window.cjs stray-check.cjs browser-path.cjs adopted-refusal.cjs commandof-win32.cjs leases.cjs giveup.cjs orphan.cjs clientless-exit.cjs execute-file.cjs
+            tests: lifecycle.cjs one-page.cjs giveup.cjs close-noop.cjs close-refusals.cjs signal.cjs patch.cjs commandof-win32.cjs
+          - shard: 5
+            tests: last-window.cjs orphan.cjs start-hold.cjs ready.cjs fallback.cjs execute-file.cjs tools.cjs
+          - shard: 6
+            tests: overlay-reads.cjs idle-page.cjs live-browser.cjs session-pages.cjs chromium-args-red.cjs adopted-refusal.cjs executor.cjs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
