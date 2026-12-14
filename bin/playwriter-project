@@ -750,7 +750,7 @@ function runGate({ gate, debug }) {
       browser && !browser.adopted ? browser.pid : null,
       chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null ? chromeProc.pid : null,
     ];
-    return [...new Set([...ours, liveProfileOwner()])].filter((pid) => pid && pidAlive(pid) && (ours.includes(pid) || browserOnProfile(pid)));
+    return [...new Set([...ours, liveProfileOwner()])].filter((pid) => pid && pidAlive(pid) && browserOnProfile(pid));
   };
 
   const signalPids = (pids, signal) => {

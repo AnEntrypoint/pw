@@ -28,7 +28,7 @@ function start(proj) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [WRAPPER, 'start'], {
       cwd: proj,
-      env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0' },
+      env: { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_CLIENTLESS_MS: '120000' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
