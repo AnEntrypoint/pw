@@ -21,7 +21,7 @@ jobs:
           - shard: 1
             tests: lifecycle.cjs one-page.cjs stale.cjs chromium-args.cjs response-diet.cjs tools.cjs patch.cjs fallback.cjs callprobe.cjs
           - shard: 2
-            tests: inflight-lease.cjs idle-page.cjs start.cjs signals.cjs ready.cjs signal.cjs close-noop.cjs platform-listing.cjs live-browser.cjs overlay-fail-fast.cjs
+            tests: inflight-lease.cjs idle-page.cjs start.cjs signals.cjs ready.cjs signal.cjs close-noop.cjs platform-listing.cjs live-browser.cjs overlay-fail-fast.cjs overlay-reads.cjs
           - shard: 3
             tests: session-pages.cjs blank-tabs.cjs executor.cjs close-refusals.cjs teardown-hold.cjs negative-control.cjs
           - shard: 4
