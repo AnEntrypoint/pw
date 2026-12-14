@@ -51,10 +51,12 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends libnss3 libasound2t64 libgbm1 libxkbcommon0 libxss1 libgtk-3-0t64 libatk-bridge2.0-0t64 fonts-liberation
           ldd "$RUNNER_TEMP/chromium/chrome-linux/chrome" | grep 'not found' && exit 1 || true
           "$RUNNER_TEMP/chromium/chrome-linux/chrome" --version
+          sudo mkdir -p /usr/lib/chromium
+          sudo ln -sfn "$RUNNER_TEMP/chromium/chrome-linux/chrome" /usr/lib/chromium/chromium.real
       - run: npm ci
       - name: Run shard
         env:
-          PWP_TEST_BROWSER: ${{ runner.temp }}/chromium/chrome-linux/chrome
+          PWP_TEST_BROWSER: /usr/lib/chromium/chromium.real
           PLAYWRITER_PROFILE_ROOT: ${{ runner.temp }}/profiles
           PLAYWRITER_TELEMETRY: '0'
           TESTS: ${{ matrix.tests }}
