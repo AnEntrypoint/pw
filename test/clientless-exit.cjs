@@ -11,6 +11,7 @@ const BUDGET_MS = GRACE_MS + 20000;
 process.env.PLAYWRITER_CLIENTLESS_MS = String(GRACE_MS);
 process.env.PLAYWRITER_IDLE_MS = '600000';
 process.env.PLAYWRITER_HEADLESS = '1';
+process.env.PLAYWRITER_START_HOLD_MS = '1000';
 const BIN = path.join(__dirname, '..', 'bin', 'playwriter-project');
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

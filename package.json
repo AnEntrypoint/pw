@@ -55,7 +55,8 @@
     "clientless-exit": "node test/clientless-exit.cjs",
     "execute-file": "node test/execute-file.cjs",
     "overlay-fail-fast": "node test/overlay-fail-fast.cjs",
-    "overlay-reads": "node test/overlay-reads.cjs"
+    "overlay-reads": "node test/overlay-reads.cjs",
+    "start-hold": "node test/start-hold.cjs"
   },
   "engines": {
     "node": ">=22"
