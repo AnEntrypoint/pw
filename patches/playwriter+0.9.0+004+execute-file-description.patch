@@ -1,0 +1,26 @@
+diff --git a/node_modules/playwriter/dist/mcp.js b/node_modules/playwriter/dist/mcp.js
+index 7cd95b3..5e0b2eb 100644
+--- a/node_modules/playwriter/dist/mcp.js
++++ b/node_modules/playwriter/dist/mcp.js
+@@ -200,7 +200,7 @@ const DEFAULT_EXEC_TIMEOUT = Number(process.env.PLAYWRITER_EXEC_TIMEOUT) || 1000
+ server.tool('execute', promptContent, {
+     code: z
+         .string()
+-        .describe('js playwright code, has {state, context} in scope. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. you MUST call execute multiple times instead of writing complex scripts in a single tool call.'),
++        .describe('js playwright code, has {state, context} in scope. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. A value with no newline that names an existing .js, .mjs or .cjs file, absolute or relative to the working directory of the launcher, is read and run as the script instead. you MUST call execute multiple times instead of writing complex scripts in a single tool call.'),
+     timeout: z
+         .number()
+         .default(DEFAULT_EXEC_TIMEOUT)
+diff --git a/node_modules/playwriter/src/mcp.ts b/node_modules/playwriter/src/mcp.ts
+index 337eceb..30e6d43 100644
+--- a/node_modules/playwriter/src/mcp.ts
++++ b/node_modules/playwriter/src/mcp.ts
+@@ -253,7 +253,7 @@ server.tool(
+     code: z
+       .string()
+       .describe(
+-        'js playwright code, has {state, context} in scope. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. you MUST call execute multiple times instead of writing complex scripts in a single tool call.',
++        'js playwright code, has {state, context} in scope. There is no `page` global: use `state.page = await context.newPage()` or pick an existing tab from `context.pages()`. Should be one line, using ; to execute multiple statements. A value with no newline that names an existing .js, .mjs or .cjs file, absolute or relative to the working directory of the launcher, is read and run as the script instead. you MUST call execute multiple times instead of writing complex scripts in a single tool call.',
+       ),
+     timeout: z
+       .number()

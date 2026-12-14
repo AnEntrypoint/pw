@@ -72,6 +72,16 @@ async function waitGone(pids, budgetMs) {
   const cdpGone = await waitGone([gate2, browser2], BUDGET_MS);
   assert.notEqual(cdpGone, null, `the CDP client was killed: gate ${gate2} and browser ${browser2} are gone within ${BUDGET_MS} ms`);
   console.log(`clientless-exit: CDP client killed; gate ${gate2} and browser ${browser2} gone in ${cdpGone} ms (grace ${GRACE_MS} ms)`);
+  const dirGone = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-clientless-dir-'));
+  fs.mkdirSync(path.join(dirGone, '.git'));
+  spawnSync(process.execPath, [BIN, 'start'], { cwd: dirGone, env: { ...env, PLAYWRITER_PROJECT_DIR: dirGone }, encoding: 'utf8', timeout: 120000 });
+  const gate3 = gatePidOf(path.join(dirGone, '.playwriter'));
+  const browser3 = readPid(path.join(dirGone, '.playwriter', 'browser.pid'));
+  assert.ok(alive(gate3) && alive(browser3), 'a gate and its browser run before their project directory is removed');
+  fs.rmSync(dirGone, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+  const dirGoneMs = await waitGone([gate3, browser3], BUDGET_MS);
+  assert.notEqual(dirGoneMs, null, `with the project directory removed, gate ${gate3} and browser ${browser3} are gone within ${BUDGET_MS} ms`);
+  console.log(`clientless-exit: project directory removed; gate ${gate3} and browser ${browser3} gone in ${dirGoneMs} ms`);
   fs.rmSync(proj, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
   await finishTest('clientless-exit', { graceMs: 40000 });
   console.log('clientless-exit: all checks passed');

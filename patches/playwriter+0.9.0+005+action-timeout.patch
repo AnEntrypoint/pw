@@ -1,0 +1,31 @@
+diff --git a/node_modules/playwriter/dist/executor.js b/node_modules/playwriter/dist/executor.js
+index dc462ff..edf24a5 100644
+--- a/node_modules/playwriter/dist/executor.js
++++ b/node_modules/playwriter/dist/executor.js
+@@ -797,7 +797,7 @@ export class PlaywrightExecutor {
+             });
+             const context = await this.defaultBrowserContext(browser);
+             this.reuseFreePages(context);
+-            context.setDefaultTimeout(60000);
++            context.setDefaultTimeout(Number(process.env.PLAYWRITER_ACTION_TIMEOUT) || 8000);
+             context.setDefaultNavigationTimeout(10000);
+             context.on('page', (page) => {
+                 this.setupPageListeners(page);
+@@ -826,7 +826,7 @@ export class PlaywrightExecutor {
+         // Action timeout (click, fill, hover, etc.) is longer to tolerate slower
+         // SPA/Turbo navigations and post-click settling on real sites.
+         // Navigation timeout (goto, reload) remains separate.
+-        context.setDefaultTimeout(60000);
++        context.setDefaultTimeout(Number(process.env.PLAYWRITER_ACTION_TIMEOUT) || 8000);
+         context.setDefaultNavigationTimeout(10000);
+         context.on('page', (page) => {
+             this.setupPageListeners(page);
+@@ -845,7 +845,7 @@ export class PlaywrightExecutor {
+         const browser = await PlaywrightExecutor.getOrLaunchHeadlessBrowser();
+         const context = await browser.newContext();
+         try {
+-            context.setDefaultTimeout(60000);
++            context.setDefaultTimeout(Number(process.env.PLAYWRITER_ACTION_TIMEOUT) || 8000);
+             context.setDefaultNavigationTimeout(10000);
+             context.on('page', (page) => {
+                 this.setupPageListeners(page);

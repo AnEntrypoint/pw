@@ -52,7 +52,9 @@
     "session-pages": "node test/session-pages.cjs",
     "response-diet": "node test/response-diet.cjs",
     "inflight-lease": "node test/inflight-lease.cjs",
-    "clientless-exit": "node test/clientless-exit.cjs"
+    "clientless-exit": "node test/clientless-exit.cjs",
+    "execute-file": "node test/execute-file.cjs",
+    "overlay-fail-fast": "node test/overlay-fail-fast.cjs"
   },
   "engines": {
     "node": ">=22"

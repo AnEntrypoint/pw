@@ -168,7 +168,11 @@ const logTail = (file) => {
     return '(no log)';
   }
 };
-const log = (line) => fs.appendFileSync(GATE_LOG, `${new Date().toISOString()} ${line}\n`);
+const log = (line) => {
+  try {
+    fs.appendFileSync(GATE_LOG, `${new Date().toISOString()} ${line}\n`);
+  } catch {}
+};
 const gateFailureSince = (from) => {
   const text = fs.existsSync(GATE_LOG) ? fs.readFileSync(GATE_LOG).subarray(from).toString('utf8') : '';
   const marker = 'browser start failed: ';
@@ -741,11 +745,13 @@ function runGate({ gate, debug }) {
     });
   };
 
-  const ownedBrowserPids = () => [...new Set([
-    browser && !browser.adopted ? browser.pid : null,
-    chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null ? chromeProc.pid : null,
-    liveProfileOwner(),
-  ])].filter((pid) => pid && pidAlive(pid) && commandOf(pid).includes(`--user-data-dir=${PROFILE}`));
+  const ownedBrowserPids = () => {
+    const ours = [
+      browser && !browser.adopted ? browser.pid : null,
+      chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null ? chromeProc.pid : null,
+    ];
+    return [...new Set([...ours, liveProfileOwner()])].filter((pid) => pid && pidAlive(pid) && (ours.includes(pid) || browserOnProfile(pid)));
+  };
 
   const signalPids = (pids, signal) => {
     for (const pid of pids) signalPid(pid, signal, { log });
@@ -1221,6 +1227,10 @@ function runGate({ gate, debug }) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => exitGate(`signal ${signal}`, { force: true }));
   }
+  process.on('uncaughtException', (error) => {
+    log(`uncaught ${error.message}`);
+    exitGate(`uncaught ${error.message}`, { force: true }).catch(() => process.exit(1));
+  });
   if (process.platform !== 'win32') process.on('SIGUSR2', () => handOver('signal SIGUSR2'));
 }
 
@@ -1475,6 +1485,18 @@ async function runBrowsers(args, port) {
   return { ok: true, body: closed ? { closed: true, pid: detail.pid } : { closed: false, pid: detail.pid ?? null, reason: detail.reason } };
 }
 
+function codeFromFile(msg) {
+  const code = msg.method === 'tools/call' && msg.params?.name === 'execute' ? msg.params.arguments?.code : null;
+  if (typeof code !== 'string' || code.includes('\n') || !/\.(c|m)?js$/.test(code)) return null;
+  try {
+    const file = path.resolve(process.cwd(), code);
+    if (!fs.statSync(file).isFile()) return null;
+    return JSON.stringify({ ...msg, params: { ...msg.params, arguments: { ...msg.params.arguments, code: fs.readFileSync(file, 'utf8') } } });
+  } catch {
+    return null;
+  }
+}
+
 function proxyMcp(ports, direct) {
   const pending = new Map();
   const client = { init: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'playwriter-project', version: '0' } } };
@@ -1501,6 +1523,7 @@ function proxyMcp(ports, direct) {
     const { ok, text, body } = await runBrowsers(msg.params.arguments ?? {}, ports.gate).catch((error) => ({ ok: false, body: { error: error.message } }));
     write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: text ?? JSON.stringify(body) }], isError: !ok } });
   });
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => finish(0, signal));
   const takePending = (id) => {
     const key = JSON.stringify(id);
     const entry = pending.get(key);
@@ -1511,6 +1534,7 @@ function proxyMcp(ports, direct) {
   const finish = (code, signal) => {
     if (finished) return;
     finished = true;
+    child?.kill('SIGKILL');
     lease?.then((socket) => socket.destroy(), () => {});
     out.then(() => new Promise((resolve) => process.stdout.write('', resolve))).then(() => process.exit(code ?? (signal ? 1 : 0)));
   };
@@ -1558,7 +1582,7 @@ function proxyMcp(ports, direct) {
       const retiring = child;
       child = null;
       retiring.stdin.end();
-      setTimeout(() => retiring.kill('SIGTERM'), CHILD_EXIT_MS).unref();
+      setTimeout(() => retiring.kill('SIGKILL'), CHILD_EXIT_MS).unref();
     }
     if (lease) {
       const dropped = lease;
@@ -1619,7 +1643,7 @@ function proxyMcp(ports, direct) {
       }
       const target = ensureChild();
       ticket.child = target;
-      target.stdin.write(`${line}\n`);
+      target.stdin.write(`${codeFromFile(msg) ?? line}\n`);
     }).catch((error) => {
       console.error(`playwriter-project: ${error.message}`);
       if (msg.id !== undefined) write({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: error.message } });
