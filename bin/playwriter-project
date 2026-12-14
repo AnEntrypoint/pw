@@ -32,6 +32,7 @@ const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 6000
 const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
 const ORIGIN_QUIET_MS = 30000;
 const BLANK_GRACE_MS = Number(process.env.PLAYWRITER_BLANK_GRACE_MS) || 20000;
+const CLIENTLESS_GRACE_MS = Number(process.env.PLAYWRITER_CLIENTLESS_MS) || 15000;
 const TIDY_DELAY_MS = 1500;
 const ORIGIN_GONE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND']);
 const CHROME_TRIMS = [
@@ -144,7 +145,7 @@ const WEBGPU_LABS = ['enable-unsafe-webgpu', 'enable-vulkan@1', 'enable-webgpu-d
 const USAGE = [
   'usage: playwriter-project [start | status [--json] [--all] | session [flags] | help | playwriter-args...]',
   '  (no args)  playwriter MCP server bound to this project browser (use in .mcp.json); an execute reply is the snippet value, plus one browser line when the browser is new, stopped, or the call failed',
-  '  start      open this project browser and check it answers; it stays up while a session holds a lease or a connection, or for the idle time',
+  '  start      open this project browser and check it answers; it stays up while a client holds a lease or a connection; with no client it exits with its browser after PLAYWRITER_CLIENTLESS_MS (default 15000)',
   '  status     show this project gate, browser and pages; --all adds every Chromium on this machine; --json prints a flat JSON object',
   '  session    create a CLI session bound to this project browser',
   '  <args>     run `playwriter <args>` bound to this project browser',
@@ -578,6 +579,7 @@ function runGate({ gate, debug }) {
   let graceTimer = null;
   let lastLeaseEvent = Date.now();
   let holdUntil = 0;
+  let clientlessSince = null;
   const touch = () => {
     lastActivity = Date.now();
   };
@@ -647,7 +649,10 @@ function runGate({ gate, debug }) {
     ];
     const extra = chromiumArgs();
     if (!wantsGpu(extra)) args.push('--disable-gpu');
-    if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) args.push('--headless=new');
+    if (process.env.PLAYWRITER_HEADLESS === '1' || (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)) {
+      args.push('--headless=new');
+      log('browser headless: --headless=new');
+    }
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
     if (process.env.PLAYWRITER_RESTORE_SESSION !== '0') args.push('--restore-last-session');
     args.push(...extra, 'about:blank');
@@ -1173,6 +1178,9 @@ function runGate({ gate, debug }) {
   };
 
   const tick = async () => {
+    const clientless = leaseHolders.size === 0 && ![...sessions].some((item) => item.open) && Date.now() >= holdUntil;
+    clientlessSince = clientless ? (clientlessSince ?? Date.now()) : null;
+    if (clientlessSince !== null && Date.now() - clientlessSince >= CLIENTLESS_GRACE_MS) return exitGate(`no client for ${CLIENTLESS_GRACE_MS} ms`);
     if (chromeUp) {
       const reason = await probeReason();
       if (reason === null) {
@@ -1683,7 +1691,7 @@ async function main(argv) {
       : { ready: false, reason: gateFailureSince(from) ?? (timedOut ? `no answer on port ${ports.gate} within ${START_DEADLINE_MS / 1000} s` : answer.error ?? `HTTP ${answer.status}`) };
     let held = !outcome.ready;
     for (let attempt = 0; attempt < 5 && !held; attempt += 1) {
-      const reply = await httpGet(ports.gate, `/__pwp/hold?ms=${IDLE_MS}`, 5000);
+      const reply = await httpGet(ports.gate, `/__pwp/hold?ms=${CLIENTLESS_GRACE_MS}`, 5000);
       held = reply.status === 200;
     }
     if (outcome.ready && !held) outcome.reason = `the gate on port ${ports.gate} did not take the start hold of ${IDLE_MS} ms after 5 tries, so the browser would stop before the next call`;
