@@ -90,6 +90,7 @@ async function waitForNoBlank(port) {
   let lease = null;
   try {
     process.env.PLAYWRITER_IDLE_MS = String(IDLE_MS);
+    process.env.PLAYWRITER_START_HOLD_MS = String(IDLE_MS);
     const started = await start(proj);
     assert.equal(started.code, 0, 'the launcher starts: ' + started.stderr.slice(0, 400));
     const gate = readPort(proj, 'port');
