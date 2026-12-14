@@ -50,7 +50,8 @@
     "ws-frames": "node test/ws-frames.cjs",
     "idle-page": "node test/idle-page.cjs",
     "session-pages": "node test/session-pages.cjs",
-    "response-diet": "node test/response-diet.cjs"
+    "response-diet": "node test/response-diet.cjs",
+    "inflight-lease": "node test/inflight-lease.cjs"
   },
   "engines": {
     "node": ">=22"

@@ -849,7 +849,8 @@ function runGate({ gate, debug }) {
   const owners = new Map();
   const pageSeen = new Map();
   const originMisses = new Map();
-  const sessionActive = (session) => session.open && Date.now() - session.lastSent < PAGE_IDLE_MS;
+  const callInFlight = () => [...leaseHolders.values()].some((lease) => lease.busy > 0);
+  const sessionActive = (session) => session.open && (callInFlight() || Date.now() - session.lastSent < PAGE_IDLE_MS);
   const pageFree = (id) => !owners.has(id) || !sessionActive(owners.get(id));
   const originQuiet = (id) => !owners.has(id) || !owners.get(id).open || Date.now() - owners.get(id).lastSent >= ORIGIN_QUIET_MS;
   const fromSession = (session, text) => {
