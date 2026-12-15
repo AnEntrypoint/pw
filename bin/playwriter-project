@@ -141,6 +141,7 @@ if (process.env.PLAYWRITER_BROWSER_PATH && !fs.existsSync(process.env.PLAYWRITER
 }
 const BROWSER_PID = path.join(STATE, 'browser.pid');
 const BROWSER_FINGERPRINT = path.join(STATE, 'browser.fingerprint');
+const BROWSER_ICD = path.join(STATE, 'browser.icd');
 const WEBGPU_LABS = ['enable-unsafe-webgpu', 'enable-vulkan@1', 'enable-webgpu-developer-features'];
 
 const USAGE = [
@@ -206,7 +207,14 @@ function browserEnv() {
   const offload = path.basename(icd).includes('nvidia') ? { __NV_PRIME_RENDER_OFFLOAD: '1', __GLX_VENDOR_LIBRARY_NAME: 'nvidia' } : {};
   return { ...process.env, VK_ICD_FILENAMES: icd, ...offload };
 }
-const browserFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|') + (gpuIcd() ? '|' + gpuIcd() : '');
+const sharedFingerprint = () => [browserBinary(), process.env.PLAYWRITER_NO_SANDBOX ? 'no-sandbox' : '', process.env.PLAYWRITER_WEBGPU === '1' ? 'webgpu' : ''].join('|');
+const browserFingerprint = () => sharedFingerprint() + (gpuIcd() ? '|' + gpuIcd() : '');
+const recordedFingerprint = () => {
+  const shared = readRaw(BROWSER_FINGERPRINT)?.trim() ?? null;
+  if (shared === null) return null;
+  const icd = readRaw(BROWSER_ICD)?.trim() ?? '';
+  return icd ? shared + '|' + icd : shared;
+};
 const isCallerPage = (target) => target.type === 'page' && !target.url.startsWith('about:') && !target.url.startsWith('chrome://') && !target.url.startsWith('devtools://');
 const playwriterSpawn = (args, options = {}) => spawn(process.execPath, [PLAYWRITER_BIN, ...args], { cwd: PROJECT, ...options });
 
@@ -683,7 +691,8 @@ function runGate({ gate, debug }) {
         return;
       }
       fs.writeFileSync(BROWSER_PID, `${pid}\n`);
-      fs.writeFileSync(BROWSER_FINGERPRINT, `${browserFingerprint()}\n`);
+      fs.writeFileSync(BROWSER_FINGERPRINT, `${sharedFingerprint()}\n`);
+      fs.writeFileSync(BROWSER_ICD, `${gpuIcd()}\n`);
       browser = { pid, source: 'gate', adopted: false, warning: null };
       return;
     }
@@ -698,7 +707,7 @@ function runGate({ gate, debug }) {
     const pid = listenerPid(debug);
     const recorded = readRecordedPid();
     const owner = liveProfileOwner();
-    const built = readRaw(BROWSER_FINGERPRINT)?.trim() ?? null;
+    const built = recordedFingerprint();
     const wanted = browserFingerprint();
     if (built !== wanted) log(`browser pid ${pid ?? 'unknown'} was started as ${built ?? 'an unrecorded browser'}; this gate computes ${wanted}; the running browser is kept`);
     const owned = pid !== null && (pid === recorded || pid === owner);
@@ -762,6 +771,7 @@ function runGate({ gate, debug }) {
     browser = null;
     fs.rmSync(BROWSER_PID, { force: true });
     fs.rmSync(BROWSER_FINGERPRINT, { force: true });
+    fs.rmSync(BROWSER_ICD, { force: true });
   };
 
   const stopChrome = (reason = 'idle') => {
@@ -1682,7 +1692,7 @@ function proxyMcp(ports, direct) {
 }
 
 async function fingerprintNote() {
-  const built = readRaw(BROWSER_FINGERPRINT)?.trim() ?? null;
+  const built = recordedFingerprint();
   const wanted = browserFingerprint();
   if (built === null || built === wanted) return null;
   return `the browser was started as ${built}, this caller computes ${wanted}; the running gate and browser are kept`;
