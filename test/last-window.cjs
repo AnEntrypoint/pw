@@ -103,6 +103,11 @@ async function waitForNoBlank(port) {
     await sleep(SETTLE_MS);
     assert.ok(alive(pid), 'the browser process is still alive after the launch sweep closed its empty new tab');
 
+    if (process.platform === 'linux') {
+      const allowed = /--disable-extensions-except=([^\0 ]+)/.exec(fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8'))?.[1];
+      assert.ok(allowed && fs.existsSync(path.join(allowed, 'manifest.json')), 'the allowed extension directory holds a manifest, so no "Error Loading Extension" dialog appears: ' + allowed);
+    }
+
     const own = await getJson(gate, '/json/new?data:text/html,<title>own</title>', 'PUT');
     assert.ok(own?.id, 'the client opened its own page through the gate');
     for (const blank of blankOf(await pagesOf(debug))) await closeThroughGateCdp(gate, blank.id);

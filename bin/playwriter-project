@@ -38,7 +38,6 @@ const START_HOLD_MS = Number(process.env.PLAYWRITER_START_HOLD_MS) || 120000;
 const TIDY_DELAY_MS = 1500;
 const ORIGIN_GONE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND']);
 const CHROME_TRIMS = [
-  '--disable-extensions-except=/nonexistent',
   '--disable-background-networking',
   '--disable-component-update',
   '--disable-default-apps',
@@ -640,6 +639,13 @@ function runGate({ gate, debug }) {
     };
   };
 
+  const allowOnlyEmptyExtension = () => {
+    const dir = path.join(PROJECT, '.playwriter', 'empty-extension');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'manifest.json'), '{"manifest_version":3,"name":"empty","version":"1"}');
+    return `--disable-extensions-except=${dir}`;
+  };
+
   const startChrome = async () => {
     claimProfile();
     fs.mkdirSync(PROFILE, { recursive: true });
@@ -669,7 +675,7 @@ function runGate({ gate, debug }) {
     }
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
     args.push(process.env.PLAYWRITER_RESTORE_SESSION !== '0' ? '--restore-last-session' : '--no-startup-window');
-    args.push(KEEP_ALIVE_FLAG, ...extra);
+    args.push(allowOnlyEmptyExtension(), KEEP_ALIVE_FLAG, ...extra);
     if (extra.length > 0) log(`browser flags applied from ${CHROMIUM_ARGS_VARIABLE}: ${extra.join(' ')}`);
     fs.appendFileSync(BROWSER_LOG, '');
     const from = fs.statSync(BROWSER_LOG).size;
