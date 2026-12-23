@@ -6,7 +6,7 @@ const BIN = path.join(__dirname, '..', 'bin');
 const ORIGINAL = path.join(BIN, 'playwriter-project');
 const BROKEN = path.join(BIN, '.playwriter-project-red');
 const CONTROLS = [
-  { name: 'the variable is ignored', from: "args.push(...extra, 'about:blank');", to: "args.push('about:blank');", message: 'lacks the configured flag' },
+  { name: 'the variable is ignored', from: 'args.push(KEEP_ALIVE_FLAG, ...extra);', to: 'args.push(KEEP_ALIVE_FLAG);', message: 'lacks the configured flag' },
   { name: 'the project root is taken from the farthest .playwriter', from: "findUp(cwd, ['.playwriter', '.git']) || cwd", to: "findUp(cwd, ['.playwriter']) || findUp(cwd, ['.git']) || cwd", message: 'has no browser state of its own' },
 ];
 

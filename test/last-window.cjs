@@ -111,6 +111,15 @@ async function waitForNoBlank(port) {
     assert.ok((await getJson(debug, '/json/version')) !== null, 'the browser still answers on its debug port after the CDP close of the last page');
 
     console.log('last-window: CDP close of the last page left the browser up');
+    assert.deepEqual((await pagesOf(debug)).map((page) => page.url), [], 'no page is left behind after the last page closed, so no about:blank window stays on screen');
+    const chromium = require('@xmorse/playwright-core').chromium;
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:' + gate);
+    const fromEmpty = await browser.contexts()[0].newPage();
+    await fromEmpty.goto('data:text/html,<title>from-empty</title>');
+    assert.equal(await fromEmpty.title(), 'from-empty', 'a client opens a page in a browser that has none');
+    await fromEmpty.close();
+    await browser.close();
+    console.log('last-window: a client opened a page in the empty browser');
 
     const previous = lease;
     lease = http.get({ host: '127.0.0.1', port: gate, path: '/__pwp/lease', headers: { 'x-pwp-pid': String(process.pid) } }, () => {});

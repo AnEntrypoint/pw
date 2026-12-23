@@ -32,6 +32,7 @@ const HANDOVER_IDLE_MS = Number(process.env.PLAYWRITER_HANDOVER_IDLE_MS) || 6000
 const PAGE_IDLE_MS = Number(process.env.PLAYWRITER_PAGE_IDLE_MS) || 600000;
 const ORIGIN_QUIET_MS = 30000;
 const BLANK_GRACE_MS = Number(process.env.PLAYWRITER_BLANK_GRACE_MS) || 20000;
+const KEEP_ALIVE_FLAG = '--keep-alive-for-test';
 const CLIENTLESS_GRACE_MS = Number(process.env.PLAYWRITER_CLIENTLESS_MS) || 15000;
 const START_HOLD_MS = Number(process.env.PLAYWRITER_START_HOLD_MS) || 120000;
 const TIDY_DELAY_MS = 1500;
@@ -667,8 +668,8 @@ function runGate({ gate, debug }) {
       log('browser headless: --headless=new');
     }
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
-    if (process.env.PLAYWRITER_RESTORE_SESSION !== '0') args.push('--restore-last-session');
-    args.push(...extra, 'about:blank');
+    args.push(process.env.PLAYWRITER_RESTORE_SESSION !== '0' ? '--restore-last-session' : '--no-startup-window');
+    args.push(KEEP_ALIVE_FLAG, ...extra);
     if (extra.length > 0) log(`browser flags applied from ${CHROMIUM_ARGS_VARIABLE}: ${extra.join(' ')}`);
     fs.appendFileSync(BROWSER_LOG, '');
     const from = fs.statSync(BROWSER_LOG).size;
@@ -797,13 +798,21 @@ function runGate({ gate, debug }) {
     return stopping;
   };
 
+  const lingerByPid = new Map();
+  const survivesNoPages = () => {
+    const pid = browser?.pid;
+    if (!pid) return false;
+    if (!lingerByPid.has(pid)) lingerByPid.set(pid, commandOf(pid).includes(KEEP_ALIVE_FLAG));
+    return lingerByPid.get(pid);
+  };
+
   const isHeld = async () => {
     if (!chromeUp) return false;
     const listed = (await probe()) ? await httpJson(debug, '/json/list', 3000) : null;
     if (listed === null) return !browserDead();
     const open = listed.some(isCallerPage);
     if (open) holdUntil = 0;
-    if (leaseHolders.size > 0 && !open && !listed.some((target) => target.id === anchorId)) {
+    if (!survivesNoPages() && leaseHolders.size > 0 && !open && !listed.some((target) => target.id === anchorId)) {
       const made = await httpPut(debug, '/json/new?about:blank', 3000);
       if (made?.id) anchorId = made.id;
     }
@@ -920,6 +929,7 @@ function runGate({ gate, debug }) {
   };
 
   const anchorBeforeLastClose = async (targetId) => {
+    if (survivesNoPages()) return;
     const listed = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
     const callers = listed.filter(isCallerPage);
     if (!callers.some((page) => page.id === targetId) || callers.length > 1) return;
@@ -1089,7 +1099,7 @@ function runGate({ gate, debug }) {
 
   const closePage = async (page, reason) => {
     const listed = ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
-    if (listed.length <= 1) await httpPut(debug, '/json/new?about:blank', 3000);
+    if (!survivesNoPages() && listed.length <= 1) await httpPut(debug, '/json/new?about:blank', 3000);
     await httpGet(debug, `/json/close/${page.id}`, 3000);
     owners.delete(page.id);
     pageSeen.delete(page.id);
@@ -1137,16 +1147,18 @@ function runGate({ gate, debug }) {
     }, TIDY_DELAY_MS);
   };
 
+  const listPages = async () => ((await httpJson(debug, '/json/list', 3000)) ?? []).filter((target) => target.type === 'page');
   const closeBlankTabs = async () => {
-    const pages = await keepAnchor();
-    const blank = pages.filter((page) => page.url === 'about:blank');
-    if (!pages.some((page) => page.url !== 'about:blank') && !blank.some((page) => page.id === anchorId)) {
+    const lingers = survivesNoPages();
+    const pages = lingers ? await listPages() : await keepAnchor();
+    const blank = pages.filter((page) => page.url === 'about:blank' || (lingers && launchPages?.has(page.id) && page.url.startsWith('chrome://newtab')));
+    if (!lingers && !pages.some((page) => page.url !== 'about:blank') && !blank.some((page) => page.id === anchorId)) {
       const made = await httpPut(debug, '/json/new?about:blank', 3000);
       if (made?.id) anchorId = made.id;
     }
     for (const id of [...blankSeen.keys()]) if (!blank.some((page) => page.id === id)) blankSeen.delete(id);
     const hasCaller = pages.some((page) => page.url !== 'about:blank');
-    const keeper = hasCaller ? null : (blank.find((page) => page.id === anchorId) ?? blank[0]);
+    const keeper = lingers || hasCaller ? null : (blank.find((page) => page.id === anchorId) ?? blank[0]);
     for (const page of blank) {
       if (!blankSeen.has(page.id)) blankSeen.set(page.id, Date.now());
       const settled = launchPages?.has(page.id) || Date.now() - blankSeen.get(page.id) >= BLANK_GRACE_MS;
