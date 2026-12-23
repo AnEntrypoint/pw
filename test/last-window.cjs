@@ -100,7 +100,8 @@ async function waitForNoBlank(port) {
     const pid = readFile(proj, 'browser.pid');
     lease = http.get({ host: '127.0.0.1', port: gate, path: '/__pwp/lease', headers: { 'x-pwp-pid': String(process.pid) } }, () => {});
     lease.on('error', () => {});
-    await sleep(1500);
+    await sleep(SETTLE_MS);
+    assert.ok(alive(pid), 'the browser process is still alive after the launch sweep closed its empty new tab');
 
     const own = await getJson(gate, '/json/new?data:text/html,<title>own</title>', 'PUT');
     assert.ok(own?.id, 'the client opened its own page through the gate');

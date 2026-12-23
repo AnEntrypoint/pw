@@ -38,7 +38,7 @@ const START_HOLD_MS = Number(process.env.PLAYWRITER_START_HOLD_MS) || 120000;
 const TIDY_DELAY_MS = 1500;
 const ORIGIN_GONE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENOTFOUND']);
 const CHROME_TRIMS = [
-  '--disable-extensions',
+  '--disable-extensions-except=/nonexistent',
   '--disable-background-networking',
   '--disable-component-update',
   '--disable-default-apps',
