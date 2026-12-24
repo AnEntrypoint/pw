@@ -11,7 +11,6 @@ const WRAPPER = path.join(ROOT, 'bin', 'playwriter-project');
 const TOKEN = randomUUID();
 process.env.PWP_TEST_TOKEN = TOKEN;
 process.env.PLAYWRITER_NO_SANDBOX = '1';
-process.env.PLAYWRITER_HEADLESS = '1';
 const TOKEN_MARK = `PWP_TEST_TOKEN=${TOKEN}\0`;
 const TEST_TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pw-test-')));
 process.env.TMPDIR = TEST_TMP;

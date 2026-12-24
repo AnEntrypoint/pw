@@ -14,7 +14,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 (async () => {
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-start-hold-'));
   fs.mkdirSync(path.join(proj, '.git'));
-  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_HEADLESS: '1', PLAYWRITER_START_HOLD_MS: String(HOLD_MS), PLAYWRITER_CLIENTLESS_MS: String(GRACE_MS) };
+  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_START_HOLD_MS: String(HOLD_MS), PLAYWRITER_CLIENTLESS_MS: String(GRACE_MS) };
   const started = spawnSync(process.execPath, [BIN, 'start'], { cwd: proj, env, encoding: 'utf8', timeout: 120000 });
   assert.equal(started.status, 0, 'start exits 0: ' + started.stderr.slice(0, 300));
   const browser = Number(fs.readFileSync(path.join(proj, '.playwriter', 'browser.pid'), 'utf8'));

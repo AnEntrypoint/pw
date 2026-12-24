@@ -21,7 +21,7 @@ const pagesOf = (port) => new Promise((resolve) => { http.get({ host: '127.0.0.1
   const url = 'http://127.0.0.1:' + site.address().port + '/';
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-orphan-child-'));
   fs.mkdirSync(path.join(proj, '.git'));
-  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_HEADLESS: '1', PLAYWRITER_CLIENTLESS_MS: '3000', PLAYWRITER_START_HOLD_MS: '1000', PLAYWRITER_IDLE_MS: '600000' };
+  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_CLIENTLESS_MS: '3000', PLAYWRITER_START_HOLD_MS: '1000', PLAYWRITER_IDLE_MS: '600000' };
   const state = path.join(proj, '.playwriter');
   const proxy = spawn(process.execPath, [BIN], { cwd: proj, env, stdio: ['pipe', 'pipe', 'pipe'] });
   proxy.stdout.on('data', () => {}); proxy.stderr.on('data', () => {});
@@ -53,7 +53,7 @@ const pagesOf = (port) => new Promise((resolve) => { http.get({ host: '127.0.0.1
     console.log('orphan-child: child ' + child + ' exited ' + childGone + ' ms after its launcher was SIGKILLed');
 
     let gateGone = null;
-    while (Date.now() - killedAt < GATE_EXIT_MS) { if (!(await gateUp(gatePort))) { gateGone = Date.now() - killedAt; break; } await sleep(500); }
+    while (Date.now() - killedAt < GATE_EXIT_MS) { if (!alive(gate) && !alive(browser)) { gateGone = Date.now() - killedAt; break; } await sleep(500); }
     assert.notEqual(gateGone, null, 'with no client left, gate ' + gate + ' and its browser exit within ' + GATE_EXIT_MS + ' ms');
     const after = await pagesOf(debug);
     assert.ok(after === null || !after.some((p) => p.url === url), 'the killed run leaves no page behind');

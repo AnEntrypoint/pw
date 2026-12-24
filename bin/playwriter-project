@@ -664,6 +664,7 @@ function runGate({ gate, debug }) {
     }
     trimProfileCaches(log);
     if (process.env.PLAYWRITER_WEBGPU === '1') seedLabs(PROFILE, WEBGPU_LABS);
+    if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) throw new Error('browsers run headful on a display, and this session has none (DISPLAY and WAYLAND_DISPLAY are unset); run under a display or xvfb-run -a');
     const bin = await resolveBrowser();
     const args = [
       `--user-data-dir=${PROFILE}`,
@@ -674,10 +675,7 @@ function runGate({ gate, debug }) {
     ];
     const extra = chromiumArgs();
     if (!wantsGpu(extra)) args.push('--disable-gpu');
-    if (process.env.PLAYWRITER_HEADLESS === '1' || (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY)) {
-      args.push('--headless=new');
-      log('browser headless: --headless=new');
-    }
+
     if (process.env.PLAYWRITER_NO_SANDBOX) args.push('--no-sandbox');
     args.push('--hide-crash-restore-bubble', process.env.PLAYWRITER_RESTORE_SESSION === '1' ? '--restore-last-session' : '--no-startup-window');
     args.push(allowOnlyEmptyExtension(), KEEP_ALIVE_FLAG, ...extra);

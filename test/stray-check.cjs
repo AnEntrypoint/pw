@@ -16,7 +16,6 @@ async function child() {
     `--user-data-dir=${profile}`,
     '--remote-debugging-port=0',
     '--no-first-run',
-    '--headless=new',
     '--disable-gpu',
     ...(process.env.PLAYWRITER_NO_SANDBOX ? ['--no-sandbox'] : []),
     'about:blank',

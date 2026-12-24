@@ -10,7 +10,6 @@ const GRACE_MS = 5000;
 const BUDGET_MS = GRACE_MS + 20000;
 process.env.PLAYWRITER_CLIENTLESS_MS = String(GRACE_MS);
 process.env.PLAYWRITER_IDLE_MS = '600000';
-process.env.PLAYWRITER_HEADLESS = '1';
 process.env.PLAYWRITER_START_HOLD_MS = '1000';
 const BIN = path.join(__dirname, '..', 'bin', 'playwriter-project');
 
@@ -45,8 +44,6 @@ async function waitGone(pids, budgetMs) {
   const gate = gatePidOf(state);
   const browser = readPid(path.join(state, 'browser.pid'));
   assert.ok(alive(gate) && alive(browser), 'a gate and its browser run while the MCP client is connected');
-  const headless = fs.readFileSync(path.join(state, 'gate.log'), 'utf8').includes('browser headless: --headless=new');
-  assert.ok(headless, 'the browser of a test runs headless (the gate log names --headless=new)');
   mcp.kill('SIGKILL');
   const mcpGone = await waitGone([gate, browser], BUDGET_MS);
   assert.notEqual(mcpGone, null, `the MCP client was killed: gate ${gate} and browser ${browser} are gone within ${BUDGET_MS} ms`);

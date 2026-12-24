@@ -32,7 +32,6 @@
     "lifecycle-forced-cleanup": "node test/lifecycle-forced.cjs cleanup",
     "live-browser": "node test/live-browser.cjs",
     "executor-direct": "node test/executor.cjs direct",
-    "executor-headless": "node test/executor.cjs headless",
     "giveup": "node test/giveup.cjs",
     "close-noop": "node test/close-noop.cjs",
     "close-refusals": "node test/close-refusals.cjs",

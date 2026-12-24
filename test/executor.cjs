@@ -67,7 +67,6 @@ async function direct() {
     `--remote-debugging-port=${port}`,
     '--no-first-run',
     '--no-default-browser-check',
-    '--headless=new',
     '--disable-gpu',
     ...(process.env.PLAYWRITER_NO_SANDBOX ? ['--no-sandbox'] : []),
     'about:blank',
@@ -95,35 +94,11 @@ async function direct() {
   }
 }
 
-async function headless() {
-  const { PlaywrightExecutor } = await import(dist('executor.js'));
-  const executor = new PlaywrightExecutor({ cdpConfig: { headless: true }, logger: quiet });
-  const opened = [];
-  try {
-    const first = await executor.ensureConnection();
-    const before = first.browser;
-    opened.push(before);
-    assert.equal(before.isConnected(), true, 'the executor launches a live headless browser');
-    await before.close();
-    const second = await executor.ensureConnection();
-    opened.push(second.browser);
-    assert.notEqual(second.browser, before, 'ensureConnection does not hand back the closed headless browser');
-    assert.equal(second.browser.isConnected(), true, 'the replacement headless browser is connected');
-    const page = await second.context.newPage();
-    await page.close();
-    console.log('executor headless: ok: after the browser closed, ensureConnection returned a connected replacement that opens a page');
-    console.log('executor headless: all checks passed');
-  } finally {
-    for (const browser of opened) await browser.close().catch(() => {});
-    await releaseBrowsers(TEST_TMP);
-  }
-}
 
 (async () => {
   if (MODE === 'direct') await direct();
-  else if (MODE === 'headless') await headless();
   else {
-    console.error('usage: node test/executor.cjs direct|headless');
+    console.error('usage: node test/executor.cjs direct');
     process.exit(2);
   }
   process.exit(0);

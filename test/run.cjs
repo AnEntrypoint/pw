@@ -5,7 +5,7 @@ const { TEST_TMP, browsersUnder, gatesUnder, stopPids } = require('./support.cjs
 const STEPS = [
   ['patch.cjs'], ['tools.cjs'], ['lifecycle.cjs'], ['leases.cjs'], ['signals.cjs'], ['fallback.cjs'], ['ready.cjs'], ['stale.cjs'],
   ['start.cjs'], ['browser-path.cjs'], ['signal.cjs'], ['callprobe.cjs'], ['negative-control.cjs'], ['live-browser.cjs'],
-  ['executor.cjs', 'direct'], ['executor.cjs', 'headless'], ['giveup.cjs'], ['close-noop.cjs'], ['close-refusals.cjs'],
+  ['executor.cjs', 'direct'], ['giveup.cjs'], ['close-noop.cjs'], ['close-refusals.cjs'],
   ['platform-listing.cjs'], ['adopted-refusal.cjs'], ['commandof-win32.cjs'], ['teardown-hold.cjs'], ['chromium-args.cjs'],
   ['chromium-args-red.cjs'], ['one-page.cjs'], ['blank-tabs.cjs'], ['idle-page.cjs'], ['session-pages.cjs'], ['last-window.cjs'], ['stray-check.cjs'], ['orphan.cjs'], ['clientless-exit.cjs'], ['execute-file.cjs'], ['overlay-fail-fast.cjs'], ['overlay-reads.cjs'], ['orphan-child.cjs'], ['restored-tabs.cjs'], ['start-hold.cjs'],
   ['response-diet.cjs'], ['inflight-lease.cjs'], ['webgpu.cjs'], ['ws-frames.cjs'],

@@ -23,7 +23,7 @@ const session = (proj, env, name) => {
   const base = 'http://127.0.0.1:' + site.address().port;
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-restored-tabs-'));
   fs.mkdirSync(path.join(proj, '.git'));
-  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_HEADLESS: '1', PLAYWRITER_NO_SANDBOX: '1', PLAYWRITER_IDLE_MS: '600000', PLAYWRITER_CLIENTLESS_MS: '3000' };
+  const env = { ...process.env, PLAYWRITER_PROJECT_DIR: proj, PLAYWRITER_TELEMETRY: '0', PLAYWRITER_NO_SANDBOX: '1', PLAYWRITER_IDLE_MS: '600000', PLAYWRITER_CLIENTLESS_MS: '3000' };
   delete env.PLAYWRITER_RESTORE_SESSION;
   const state = path.join(proj, '.playwriter');
   const a = session(proj, env, 'first');
