@@ -56,7 +56,9 @@
     "execute-file": "node test/execute-file.cjs",
     "overlay-fail-fast": "node test/overlay-fail-fast.cjs",
     "overlay-reads": "node test/overlay-reads.cjs",
-    "start-hold": "node test/start-hold.cjs"
+    "start-hold": "node test/start-hold.cjs",
+    "orphan-child": "node test/orphan-child.cjs",
+    "restored-tabs": "node test/restored-tabs.cjs"
   },
   "engines": {
     "node": ">=22"

@@ -21,7 +21,7 @@ jobs:
           - shard: 1
             tests: blank-tabs.cjs callprobe.cjs start.cjs teardown-hold.cjs
           - shard: 2
-            tests: inflight-lease.cjs clientless-exit.cjs signals.cjs negative-control.cjs browser-path.cjs platform-listing.cjs ws-frames.cjs
+            tests: inflight-lease.cjs clientless-exit.cjs orphan-child.cjs signals.cjs negative-control.cjs browser-path.cjs platform-listing.cjs ws-frames.cjs
           - shard: 3
             tests: leases.cjs overlay-fail-fast.cjs stale.cjs chromium-args.cjs response-diet.cjs stray-check.cjs
           - shard: 4
@@ -29,7 +29,7 @@ jobs:
           - shard: 5
             tests: last-window.cjs orphan.cjs start-hold.cjs ready.cjs fallback.cjs execute-file.cjs tools.cjs
           - shard: 6
-            tests: overlay-reads.cjs idle-page.cjs live-browser.cjs session-pages.cjs chromium-args-red.cjs adopted-refusal.cjs executor.cjs
+            tests: overlay-reads.cjs restored-tabs.cjs idle-page.cjs live-browser.cjs session-pages.cjs chromium-args-red.cjs adopted-refusal.cjs executor.cjs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
